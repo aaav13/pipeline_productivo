@@ -53,6 +53,8 @@ Para probarlo: un script que "rompe" archivos a propósito (meses salteados, col
 
 Al menos 2 corren siempre. Una sola manda la recomendación.
 
+**Base:** E1 + E2 (nuestro experimento de inflación) son obligatorias. Se suman **2–3 estrategias de los experimentos de los compañeros**, a elegir después del relevamiento en `experimentos_companeros.md`. E3 y E4 son ideas propias: entran si llegamos.
+
 | # | Estrategia | Idea | Por qué |
 |---|---|---|---|
 | E1 | **Estático (baseline)** | Entrenado hasta 201910, nunca se toca | Referencia: muestra cómo se degrada el modelo |
