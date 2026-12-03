@@ -1,0 +1,14 @@
+[project]
+name = "dmeyf2026-pipeline"
+version = "0.1.0"
+description = "Pipeline productivo de churn - DMEyF 2026, comisión lunes"
+requires-python = ">=3.11"
+dependencies = [
+    "duckdb>=1.1",
+    "pandas>=2.2",
+    "pyarrow>=17",
+    "numpy>=1.26",
+    "lightgbm>=4.5",
+    "plotly>=5.24",
+    "jinja2>=3.1",
+]

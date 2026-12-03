@@ -1,0 +1,24 @@
+# entorno
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# datos, base, modelos y salidas: viven en el bucket, no en git
+input/*
+backup/*
+output/*
+dashboards/*
+db/*
+datos/**/*
+modelos/*
+logs/*
+*.csv
+*.csv.gz
+*.parquet
+*.duckdb
+
+# mantener las carpetas vacías
+!**/.gitkeep
+!datos/historia/
+!datos/externos/
