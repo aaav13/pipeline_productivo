@@ -1,58 +1,185 @@
 # Pipeline productivo de churn · DMEyF 2026 (comisión lunes)
 
-Segunda competencia. Grupo: **Alejandro · Manuel Marasco · Alexander Arias**.
+Segunda competencia. Grupo: **Alejandro Esquivel · Manuel Marasco · Alexander Arias**.
 
-El pipeline toma un mes nuevo de clientes (`input/<yyyymm>.csv`), lo valida, le calcula las features, lo puntúa con varias estrategias y genera:
+Todos los meses el banco nos pasa un archivo con la foto de la cartera y nos
+pregunta a quién le manda el estímulo de retención. El pipeline responde esa
+pregunta sin que nadie tenga que abrir un notebook: toma `input/<yyyymm>.csv`,
+lo valida, calcula las features, lo puntúa con dos estrategias, elige cuál
+manda y deja dos cosas:
 
-- `output/churn_<yyyymm>.csv`: la recomendación para marketing (`numero_de_cliente`, `probabilidad`, `enviar`).
-- `dashboards/reporte.html`: el reporte acumulativo, que se actualiza con cada mes.
+- **`output/churn_<yyyymm>.csv`** — la recomendación para marketing:
+  `numero_de_cliente`, `probabilidad`, `enviar`.
+- **`dashboards/reporte.html`** — el reporte de control, acumulativo: se
+  actualiza con cada mes y nunca se borra lo anterior.
 
-Límite: **15 minutos por mes**, desde que se copia el input hasta que están la salida y el reporte.
+Cada acierto vale **$1.072.500**; cada estímulo mandado al que no se iba cuesta
+**$27.500**. Límite de la cátedra: **15 minutos por mes**. Medido en la VM, un
+mes tarda entre 3 y 6 minutos.
 
-## Cómo se corre
+---
+
+## Cómo se corre un mes
 
 ```bash
-# una sola vez, en cualquier máquina (laptop o VM)
-uv sync
-
-# cada mes: copiar el archivo a input/ y correr
 cp /ruta/202007.csv input/
 uv run run.py 202007
 ```
 
-`run.py` corre los pasos en orden. Si uno falla con un error bloqueante (por ejemplo, falta el mes anterior), se corta y avisa. Si todo sale bien, el csv original se mueve a `backup/`.
+Eso es todo. `run.py` corre los siete pasos en orden, mide cuánto tarda cada
+uno y escribe un log en `logs/202007.log`. Si termina bien, el csv original se
+mueve a `backup/` (así un mes no se procesa dos veces por accidente, que la
+consigna prohíbe).
+
+La primera vez en una máquina nueva:
+
+```bash
+uv sync
+```
+
+### Si algo sale mal
+
+Un paso puede cortar la corrida a propósito (`ErrorBloqueante`): el archivo
+viene vacío, trae la columna de clase, hay clientes duplicados, falta una
+columna que había el mes pasado. En ese caso **el csv no se mueve a backup/**:
+se arregla lo que haya que arreglar y se vuelve a correr el mismo comando.
+
+Para deshacer un mes ya procesado y correrlo de nuevo desde cero:
+
+```bash
+uv run tools/reiniciar.py 202007        # muestra qué va a borrar, sin borrar
+uv run tools/reiniciar.py 202007 --si   # lo hace
+```
+
+Las alertas (drift, saltos de volumen, vetos) **no cortan** la corrida: quedan
+en el log y en el reporte. Esa decisión está explicada en
+[docs/DECISIONES.md](docs/DECISIONES.md): si el pipeline se hubiera cortado por
+drift en 2020, se habría cortado todos los meses justo cuando más falta hacía.
+
+---
+
+## Qué hace, paso por paso
+
+| Paso | Qué hace |
+|---|---|
+| `01_ingesta` | Lee el csv y lo guarda como parquet en `datos/historia/` |
+| `02_calidad_pre` | Revisa el **crudo** antes de gastar 6 minutos: filas, columnas, duplicados, missings, columnas nuevas o faltantes contra el mes anterior |
+| `03_fe` | Features sobre una ventana de 9 meses: 154 columnas base → **1.280 variables** |
+| `04_calidad_post` | PSI y missings sobre las 30 variables más importantes del modelo, contra el mes anterior |
+| `05_score` | Entrena, puntúa con las dos estrategias, elige campeona y escribe la salida |
+| `06_target_lag` | Cierra la ganancia **real** del mes M-2, que es el más nuevo que ya se puede saber |
+| `07_dashboard` | Regenera el reporte acumulativo |
+
+El detalle de entradas, salidas y owner de cada paso está en
+[docs/DAG.md](docs/DAG.md).
+
+### Por qué M-2
+
+`clase_ternaria` no se observa, se deduce de la presencia: un cliente es BAJA+2
+en el mes `m` si está en `m`, está en `m+1` y no está en `m+2`. O sea que recién
+dos meses después sabemos qué pasó. Parado en el mes `M`, el mes más nuevo con
+etiqueta es `M-2`, y el más nuevo **entrenable** es `M-3`. De ahí sale la
+ventana de entrenamiento (`M-3`, `M-4`, `M-5`) y de ahí sale que la ganancia
+real de un mes aparezca en el reporte dos meses más tarde.
+
+---
+
+## Las dos estrategias
+
+La consigna pide al menos dos, pero una sola recomendación por cliente.
+
+- **`E1_reentrena`** — se reentrena todos los meses con los tres meses
+  entrenables más nuevos, 5 semillas promediadas, undersampling de negativos al
+  20%. Corta en el punto de equilibrio: `27.500 / 1.100.000 = 2,5%` de
+  probabilidad. Ese corte **no se tunea**, se deduce de los números del negocio.
+- **`E2_estatico`** — se entrena **una sola vez** (201907-201909) y queda
+  congelada, con un top-k fijo elegido en 201910. Es el retador: sirve para
+  medir cuánto vale reentrenar, y para que cuando se rompa, se vea.
+
+Las dos se guardan en la base todos los meses. La que manda es la campeona.
+
+### Cómo se elige la campeona
+
+Dos preguntas, **en este orden**:
+
+1. **¿Quién está sana?** Una estrategia que manda a más del 12% de la cartera,
+   o al doble de lo que ella misma venía mandando, queda vetada. No puede ser
+   campeona gane lo que gane.
+2. **Entre las sanas, ¿alguna gana por margen?** Tiene que superar a la
+   campeona actual por 5% de ganancia realizada acumulada, sobre al menos 2
+   meses cerrados. Empatar no destrona.
+
+El orden es al revés de lo intuitivo y es a propósito. En 202001 la diferencia
+entre las dos estrategias fue de **1,2%**: eso es ruido, y con dos modelos
+empatados la respuesta correcta no es elegir uno, es no moverse. Lo que **no**
+es ruido es que un modelo pase de mandar 4.800 clientes a mandar 39.386: esa
+señal llega el mismo mes, mientras la ganancia tarda dos. Con la regla puesta
+al revés, E2 habría sido coronada en 202005 por esos 1,2%, justo el mes antes
+de derrumbarse.
+
+La regla está en `src/paso05_score.elegir_campeon` y se verifica con:
+
+```bash
+python3 tests/test_campeon.py     # 12 verificaciones, corre en segundos
+```
+
+---
 
 ## Estructura
 
 ```
 run.py              orquestador: corre los pasos en orden y mide tiempos
-pyproject.toml      dependencias (uv); uv.lock fija las versiones exactas
-src/                un archivo por paso del DAG (ver docs/DAG.md)
+src/                un archivo por paso, más config.py y fe.py
+tests/              pruebas que corren sin datos ni entrenamiento
+tools/              utilidades y experimentos (no son parte de la corrida)
 input/              acá se copia <yyyymm>.csv
 backup/             el csv original, una vez procesado
 output/             churn_<yyyymm>.csv
 dashboards/         reporte.html
-db/                 pipeline.duckdb: historia, scores, métricas, alertas
-datos/historia/     un parquet por mes (201901 en adelante)
-datos/externos/     índices y cualquier dato que no esté en el dataset
-modelos/            modelos entrenados + metadata
+db/                 pipeline.duckdb: scores, ganancia, calidad, corridas
+datos/historia/     un parquet por mes
+modelos/            E2 entrenada y congelada, más su metadata
 logs/               un log por mes procesado
-docs/               consigna, plan, hoja de ruta, DAG y decisiones
+docs/               consigna, plan, DAG, decisiones y hallazgos
 ```
 
-Los datos, la base y los modelos **no van a git** (pesan). Viven en el bucket y se bajan a la VM.
+Todos los parámetros del pipeline están en un solo lugar:
+[`src/config.py`](src/config.py). Nada de números sueltos en el medio del
+código.
+
+Los datos, la base y los modelos **no van a git** (pesan). Viven en el bucket y
+se bajan a la VM.
+
+---
 
 ## Documentación
 
 | Documento | Qué tiene |
 |---|---|
-| [docs/hoja_de_ruta.md](docs/hoja_de_ruta.md) | **Qué falta, quién lo hace y para cuándo** |
-| [docs/plan.md](docs/plan.md) | Arquitectura, base de datos, chequeos, estrategias y dash |
+| [docs/hallazgos.md](docs/hallazgos.md) | **Los experimentos y qué midieron** — incluye los resultados negativos |
+| [docs/DECISIONES.md](docs/DECISIONES.md) | Cada decisión, con la evidencia que la respalda |
 | [docs/DAG.md](docs/DAG.md) | Los pasos de punta a punta y quién es owner de cada uno |
+| [docs/hoja_de_ruta.md](docs/hoja_de_ruta.md) | Qué falta, quién lo hace y para cuándo |
+| [docs/plan.md](docs/plan.md) | Arquitectura, base de datos, chequeos y estrategias |
 | [docs/contexto_y_fechas.md](docs/contexto_y_fechas.md) | Fechas, qué evalúan y comentarios del profe |
 | [docs/consigna_original.md](docs/consigna_original.md) | La consigna de la cátedra, textual |
-| [docs/DECISIONES.md](docs/DECISIONES.md) | Registro de decisiones y por qué |
+
+---
 
 ## Estado
 
-Esqueleto armado. Los pasos todavía son stubs: ver la hoja de ruta.
+El pipeline **corre de punta a punta**. Se procesaron 202001, 202002 y 202003
+en 379, 245 y 230 segundos, todos dentro del límite de 900. El paso 06 cerró
+202001 contra la realidad: 521 BAJA+2 reales, E1 ganó $246.510.000 y E2
+$249.507.500, las dos al 96% de su techo.
+
+Lo que falta está en [docs/hoja_de_ruta.md](docs/hoja_de_ruta.md). Los dos
+pendientes grandes:
+
+- **Optuna** (100 trials, varias semillas, métrica de ganancia sobre
+  walk-forward) para los hiperparámetros, que hoy son los del notebook de la
+  competencia 1.
+- **Rehacer tres experimentos usando sólo meses de 2019.** Los experimentos de
+  las secciones 3, 4 y 5 de `docs/hallazgos.md` puntuaron meses de 2020, que la
+  consigna reserva. Las conclusiones están marcadas una por una según si
+  sobreviven o no; está explicado arriba de todo en ese documento.
