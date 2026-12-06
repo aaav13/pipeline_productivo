@@ -37,6 +37,20 @@ LISTA = Path(__file__).resolve().parent.parent / "docs" / "variables_elegidas.js
 TOLERANCIA = 0.01          # un escalon "no pierde plata" si queda a menos de 1% del mejor
 
 
+_df_costo = None
+
+
+def costo_de_un_entrenamiento(cols):
+    """Cuanto tarda UN entrenamiento con esas columnas. Siempre sin cache."""
+    global _df_costo
+    train = lab.ventana_de(lab.MESES_SCORE[-1])
+    if _df_costo is None:
+        _df_costo = lab.cargar(train, lab.columnas())
+    t = time.time()
+    lab.entrenar_boosters(_df_costo, train, list(cols), semillas=(999983,))
+    return time.time() - t
+
+
 def main():
     if not RANKING.exists():
         raise SystemExit(f"falta {RANKING}: corre antes tools/canaritos.py")
@@ -50,16 +64,21 @@ def main():
         cols = tabla.variable.head(n).tolist() if n < len(todas) else todas
         # el escalon completo reusa el cache que ya dejo canaritos.py
         etiq = "canaritos_full" if n >= len(todas) else f"escalera_{n}"
-        t = time.time()
         g, det = lab.ganancia_del_esquema(cols=cols, semillas=SEMILLAS,
                                           etiqueta=etiq, detalle=True)
-        seg = time.time() - t
-        filas.append(dict(variables=n, ganancia=g, techo=det.techo.sum(),
-                          pct_techo=g / det.techo.sum(),   # techo del modelo: el mejor k posible
+        # El costo se mide aparte, con UN entrenamiento sin cache. Cronometrar
+        # el walk-forward entero daria el tiempo de leer archivos en los
+        # escalones ya calculados, que es justo lo que no queremos comparar.
+        seg = costo_de_un_entrenamiento(cols)
+        filas.append(dict(variables=n, ganancia=g,
+                          techo_modelo=det.techo.sum(),
+                          techo_perfecto=det.techo_perfecto.sum(),
+                          pct_techo=g / det.techo.sum(),
                           enviados=int(det.enviados.sum()),
-                          aciertos=int(det.aciertos.sum()), segundos=seg))
-        print(f"  {n:>5} variables: {g:>15,.0f}  {g/det.techo.sum():5.1%} del techo  "
-              f"{int(det.enviados.sum()):>6} enviados  {seg:5.0f}s", flush=True)
+                          aciertos=int(det.aciertos.sum()),
+                          seg_por_entrenamiento=seg))
+        print(f"  {n:>5} variables: {g:>15,.0f}  {g/det.techo.sum():5.1%} del techo del modelo  "
+              f"{int(det.enviados.sum()):>6} enviados  {seg:5.1f}s por entrenamiento", flush=True)
 
     r = pd.DataFrame(filas)
     r["vs_mejor"] = r.ganancia / r.ganancia.max() - 1
@@ -71,10 +90,14 @@ def main():
     elegido = int(bien.sort_values("variables").iloc[0].variables)
     fila = r[r.variables == elegido].iloc[0]
     mejor = r.loc[r.ganancia.idxmax()]
-    print(f"\ncodo: {elegido} variables. Hace {fila.ganancia:,.0f} "
-          f"({fila.vs_mejor:+.2%} contra el mejor escalon, que es "
-          f"{int(mejor.variables)} con {mejor.ganancia:,.0f}) y tarda "
-          f"{fila.segundos:.0f}s contra {mejor.segundos:.0f}s.")
+    print(f"\nescalon elegido: {elegido} variables. Hace {fila.ganancia:,.0f} "
+          f"({fila.vs_mejor:+.2%} contra el mejor, que es {int(mejor.variables)} "
+          f"con {mejor.ganancia:,.0f}) y cuesta "
+          f"{fila.seg_por_entrenamiento:.1f}s por entrenamiento contra "
+          f"{mejor.seg_por_entrenamiento:.1f}s.")
+    if elegido >= len(todas):
+        print("O sea: NO conviene recortar. Ningun escalon mas barato queda dentro "
+              f"de {TOLERANCIA:.0%} del completo, asi que el recorte se paga con plata.")
 
     cols = tabla.variable.head(elegido).tolist() if elegido < len(todas) else todas
     previo = json.loads(LISTA.read_text()) if LISTA.exists() else {}
@@ -82,7 +105,8 @@ def main():
         {"generado_por": "tools/escalera_variables.py (sobre el ranking de canaritos.py)",
          "regla": f"las {elegido} mejores del ranking de canaritos; es el escalon mas "
                   f"barato que queda a menos de {TOLERANCIA:.0%} del mejor en ganancia",
-         "escalones_medidos": r.drop(columns=["techo"]).to_dict("records"),
+         "recorta": elegido < len(todas),
+         "escalones_medidos": r.to_dict("records"),
          "canaritos": previo.get("canaritos"),
          "n_completo": len(todas), "n_elegidas": elegido,
          "variables": cols}, indent=1, ensure_ascii=False))
