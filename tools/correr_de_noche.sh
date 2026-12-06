@@ -35,8 +35,20 @@ echo "VM libre $(date '+%F %T')"
 
 # El codigo nuevo es deseable, no imprescindible: si el pull falla, se corre
 # con lo que hay en vez de no correr nada en toda la noche.
-git pull -q --ff-only && echo "codigo al dia: $(git log --oneline -1)" \
-                      || echo "el git pull fallo, sigo con el codigo que ya estaba"
+traer_codigo() {
+    git pull -q --ff-only && return 0
+    # Caso tipico: un script dejo un artefacto en docs/ sin versionar, y despues
+    # alguien versiono ese mismo archivo. Git aborta antes que pisarlo. Se aparta
+    # (se mueve, no se borra) y se reintenta una vez.
+    echo "el pull choco; aparto los artefactos sin versionar de docs/ y reintento"
+    mkdir -p "$LOG/apartado"
+    git ls-files --others --exclude-standard docs/ | while read -r f; do
+        mv -f "$f" "$LOG/apartado/" && echo "  aparte $f"
+    done
+    git pull -q --ff-only
+}
+traer_codigo && echo "codigo al dia: $(git log --oneline -1)" \
+             || echo "no pude traer el codigo nuevo, sigo con el que ya estaba"
 
 echo "arranca optuna $(date '+%F %T')"
 /home/ds/.venv/bin/python -u tools/optuna2019.py --trials 100 >> "$LOG/optuna.log" 2>&1
