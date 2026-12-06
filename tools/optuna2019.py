@@ -126,7 +126,12 @@ def main():
         pruner=optuna.pruners.MedianPruner(n_startup_trials=8, n_warmup_steps=1))
 
     # El default de produccion entra como trial 0: si Optuna no le gana, se queda.
-    if not estudio.trials:
+    # La condicion mira trials COMPLETOS, no cualquier trial: si la primera
+    # corrida se cayo despues de encolarlo (nos paso), el trial queda en la base
+    # como fallado y `estudio.trials` deja de estar vacio, asi que el default no
+    # se volveria a encolar nunca. Igual la confirmacion del final lo mide
+    # aparte, pero conviene que TPE lo tenga de referencia desde el principio.
+    if not [x for x in estudio.trials if x.state.name == "COMPLETE"]:
         estudio.enqueue_trial(dict(
             learning_rate=0.027, num_leaves=31, min_data_in_leaf=200,
             feature_fraction=0.5, bagging_fraction=1.0,
