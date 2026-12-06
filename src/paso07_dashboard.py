@@ -93,7 +93,14 @@ def run(ctx: config.Contexto) -> None:
                max(campeon) AS campeon
         FROM scores GROUP BY periodo, estrategia ORDER BY periodo, estrategia""")
 
-    real = _leer(con, "SELECT periodo, estrategia, ganancia FROM ganancia ORDER BY periodo")
+    real = _leer(con, """
+        SELECT periodo, estrategia, enviados, aciertos, baja2_total,
+               ganancia, techo, round(100.0 * ganancia / nullif(techo, 0)) AS pct_techo
+        FROM ganancia ORDER BY periodo, ganancia DESC""")
+    calidad = _leer(con, """
+        SELECT periodo, paso, count(*) AS chequeos,
+               round(median(valor), 4) AS valor_mediano
+        FROM calidad GROUP BY periodo, paso ORDER BY periodo, paso""")
     corridas = _leer(con, "SELECT * FROM corridas ORDER BY periodo")
     con.close()
 
@@ -102,6 +109,10 @@ def run(ctx: config.Contexto) -> None:
                           "Clientes estimulados por mes (campeón)")
     graf_plata = _barras([(str(r.periodo), r.ganancia_esperada / 1e6) for r in camp.itertuples()],
                          "Ganancia esperada por mes, en millones (campeón)")
+
+    etiquetas = [("%d %s" % (r.periodo, r.estrategia.split("_")[0]), r.ganancia / 1e6)
+                 for r in real.itertuples()] if not real.empty else []
+    graf_real = _barras(etiquetas, "Ganancia realizada por mes y estrategia, en millones")
 
     # Semaforo: lo que mas nos importa vigilar salio de lo medido. Si el modelo
     # empieza a mandar muchisimos mas clientes, sus probabilidades se pudrieron.
@@ -156,7 +167,12 @@ La realizada aparece más abajo, con dos meses de atraso.</p>
 {graf_plata}
 
 <h2>Ganancia realizada (con dos meses de atraso)</h2>
+<p style="font-size:.9rem;color:#555">Se calcula para <b>las dos</b> estrategias, no solo
+para la que mandó: es la única forma de saber si el retador lo habría hecho mejor, y es
+de lo que se alimenta el cambio de campeón. <code>techo</code> es lo que se habría ganado
+con el corte perfecto de ese mes.</p>
 {_tabla(real) if not real.empty else "<p>Todavía no hay ningún mes cerrado. El primero cierra cuando se procese M+2.</p>"}
+{graf_real}
 
 <h2>Vista data scientist</h2>
 <h3>Las dos estrategias, mes a mes</h3>
@@ -165,6 +181,8 @@ La realizada aparece más abajo, con dos meses de atraso.</p>
 {tiempos}
 <h3>Alertas de esta corrida</h3>
 <ul>{alertas}</ul>
+<h3>Chequeos de calidad acumulados</h3>
+{_tabla(calidad)}
 <h3>Historial de corridas</h3>
 {_tabla(corridas)}
 
