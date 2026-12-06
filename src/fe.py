@@ -154,4 +154,11 @@ def construir(df, percentil=(), rotas=None, verbose=True):
 
 
 def columnas_modelo(feats):
-    return [c for c in feats.columns if c not in ("clase_ternaria", "numero_de_cliente", "mes_idx")]
+    """Las columnas que entran al modelo.
+
+    foto_mes queda AFUERA a proposito: es el numero del mes, y si entra el
+    modelo aprende el mes en vez de aprender al cliente. Ya se nos colo una
+    vez en tools/entrenar_ab.py.
+    """
+    fuera = ("clase_ternaria", "numero_de_cliente", "mes_idx", "foto_mes")
+    return [c for c in feats.columns if c not in fuera]
