@@ -54,10 +54,14 @@ def variables():
     """Las que sobrevivieron a los canaritos, si ya corrieron; si no, todas."""
     if LISTA.exists():
         d = json.loads(LISTA.read_text())
-        print(f"usando {d['n_elegidas']} variables de {d['n_completo']} "
-              f"(canaritos)", flush=True)
-        return d["variables"]
-    print("sin lista de canaritos: uso las 1.280", flush=True)
+        if d.get("variables"):
+            print(f"recorte de canaritos: {d['n_elegidas']} variables de "
+                  f"{d['n_completo']}", flush=True)
+            return d["variables"]
+        print(f"canaritos midio y decidio NO recortar: van las "
+              f"{d['n_completo']} variables", flush=True)
+        return None
+    print("sin lista de canaritos: van todas las variables", flush=True)
     return None
 
 

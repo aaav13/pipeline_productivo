@@ -110,7 +110,13 @@ def main():
          "escalones_medidos": r.to_dict("records"),
          "canaritos": previo.get("canaritos"),
          "n_completo": len(todas), "n_elegidas": elegido,
-         "variables": cols}, indent=1, ensure_ascii=False))
+         "nota": None if elegido < len(todas) else
+                 ("Se entrena con TODAS las variables. La lista va vacia a proposito: "
+                  "listar las 1.280 no agrega informacion. El ranking completo de "
+                  f"canaritos esta en {Path(lab.CACHE) / 'canaritos.csv'}"),
+         # lista vacia = no hay recorte, usar todas
+         "variables": cols if elegido < len(todas) else []},
+        indent=1, ensure_ascii=False))
     print(f"guardado en {LISTA}")
 
 
