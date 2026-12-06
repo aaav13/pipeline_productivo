@@ -1,6 +1,6 @@
 # Registro de decisiones
 
-Cada decisión de arquitectura o de modelado, con el motivo. Sirve para contestar las preguntas del 10/12 y para el video.
+Cada decisión de arquitectura o de modelado, con el motivo. Las que salen de un experimento citan la sección de [hallazgos.md](hallazgos.md). Sirve para contestar las preguntas del 10/12 y para el video.
 
 | # | Fecha | Decisión | Por qué | Estado |
 |---|---|---|---|---|
@@ -12,6 +12,10 @@ Cada decisión de arquitectura o de modelado, con el motivo. Sirve para contesta
 | 6 | 03/12 | Código en GitHub, datos y modelos en el bucket | Los datos no entran en git; nadie edita código en la VM | Propuesto |
 | 7 | 03/12 | El csv se mueve a `backup/` solo si el mes terminó OK | Si falla, se corrige y se vuelve a correr | Propuesto |
 | 8 | 03/12 | Esquema campeón–retador para elegir la recomendación | Una sola recomendación, el resto se compara en el reporte | Propuesto |
-| 9 | | Estrategias finales | | Pendiente |
-| 10 | | Punto de corte (cantidad de envíos) | | Pendiente |
+| 9 | 06/12 | Reentrenar cada mes con los 3 últimos meses **etiquetados** (`M-5, M-4, M-3`) | Medido: un modelo de 2019 empata 6 meses y después se cae de un acantilado (techo 75 vs 205 millones en 202006). `hallazgos.md` §3 | Decidido |
+| 10 | 06/12 | Punto de corte **deducido**, no tuneado: `P(BAJA+2) > 2,5%` | Es el punto de equilibrio de la consigna (27.500/1.100.000). Empata con el top-k tuneado (1.253 vs 1.235 millones) sin gastar un mes en validación. `hallazgos.md` §4 | Decidido |
 | 11 | | Regla para cambiar de campeón | | Pendiente |
+| 12 | 06/12 | Objetivo = BAJA+2 contra el resto, sin pesos | El umbral deducido necesita una probabilidad honesta, y BAJA+1 no paga nada. **Abierto**: con BAJA+1 como medio positivo el techo dio más alto; falta un experimento controlado. `hallazgos.md` §7 | Propuesto |
+| 13 | 06/12 | **Sin** calibración extra (ni isotónica ni Platt) | Medido y descartado: la isotónica mensual es la peor de 7 variantes (31% del techo). Trasplanta el nivel de riesgo de un mes al otro. `hallazgos.md` §5 | Decidido |
+| 14 | 06/12 | Undersampling de negativos 0,2 con desinflado analítico de las probabilidades | El undersampling infla las probabilidades 5 veces; sin desinflar, el umbral de 2,5% manda 39.386 clientes en vez de 4.800. `hallazgos.md` §4 | Decidido |
+| 15 | 06/12 | Optuna se corre **al final**, con métrica de ganancia sobre ventana corrida y puntuando meses de 2019 | Elegir un número en un mes ya resultó ser ruido (el k se movió 55% solo por reshufflear negativos); Optuna elige ocho a la vez. `hallazgos.md` §7 | Propuesto |

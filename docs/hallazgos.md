@@ -1,0 +1,306 @@
+# Hallazgos medidos
+
+Lo que probamos, con qué números, y qué salió mal. Todo lo de acá está medido
+sobre el dataset de la competencia 02, no es criterio ni intuición. Los scripts
+que producen cada tabla están en `tools/` y se nombran en cada sección.
+
+Las cifras de ganancia usan **1.072.500 por acierto BAJA+2 y 27.500 por estímulo
+errado**, que son las de esta competencia. Ojo: `src/config.py` todavía tiene las
+de la competencia 01 (780.000 / 20.000) — ver "Pendientes".
+
+---
+
+## 0. La disciplina que nos impusimos
+
+Tres reglas, porque sin ellas los números mienten:
+
+1. **Honestidad temporal.** La clase de un mes X se conoce recién cuando llega
+   X+2 (BAJA+2 = está en X, está en X+1, no está en X+2). Parado en el mes M, lo
+   último etiquetado que existe es **M-2**. Ningún experimento usa como
+   validación un mes que el operador real no tendría sobre la mesa ese día.
+2. **Un control dentro de cada experimento.** Una configuración donde dos brazos
+   tienen que dar idéntico por construcción. Si no dan idéntico, hay un bug.
+   Esto nos ahorró publicar dos conclusiones falsas (ver 3 y 4).
+3. **2020 se mira lo menos posible.** Medir la degradación *era* el experimento,
+   así que lo gastamos; pero el tuneo de hiperparámetros se va a hacer puntuando
+   meses de 2019 nada más (ver "Pendientes").
+
+---
+
+## 1. Los datos: la clase y el agujero de 2020
+
+`tools/armar_panel.py` construye el panel 201901–202006 desde el crudo de la
+cátedra, derivando `clase_ternaria` con dos LEFT JOIN a M+1 y M+2.
+
+**Verificación:** los doce meses de 2019 coinciden **exactamente** con
+`datos_2019.parquet` de la cátedra, en BAJA+1 y en BAJA+2. La derivación es
+correcta, no hay que creerme.
+
+**BAJA+2 por mes:**
+
+| | 2019 (rango) | 202001 | 202002 | 202003 | 202004 | 202005 | 202006 |
+|---|---|---|---|---|---|---|---|
+| BAJA+2 | 543–791 | 521 | **213** | 398 | 524 | 566 | 610 |
+
+202002 tiene **213 bajas contra un piso de 543 en 2019**. No es ruido: BAJA+2 en
+febrero significa que el cliente desapareció en abril de 2020, y la Comunicación
+A 6942 del BCRA cerró las sucursales al público del 20 al 31 de marzo, prorrogado
+al 12 de abril. La gente no pudo irse porque no pudo entrar.
+
+Esto importa para el pipeline: **un mes puede estar deprimido por causas que no
+están en los datos**, y ningún criterio de corte lo arregla (ver 4).
+
+---
+
+## 2. Un bug de lags que estaba cambiando los números
+
+`src/fe.py`. Los lags calculados con `groupby().shift(k)` son **posicionales**:
+si a un cliente le falta un mes, `shift(1)` trae el mes anterior *presente*, no
+el mes anterior *del calendario*. Un cliente sin 202002 recibía en 202003 el
+valor de 202001 como si fuera de febrero, y un `delta` inventado.
+
+El arreglo es armar la grilla completa cliente × mes antes de shiftear, para que
+un mes faltante produzca `NaN` y no un dato de otro mes.
+
+`tools/prueba_lags.py` lo demuestra: el cliente al que le falta 202002 ahora
+recibe `lag1 = NaN` en 202003 (antes recibía `10.0` y `delta1 = 20`). Pasa con
+pandas 2.3.3 y con 3.1.2.
+
+**Costo de las features:** 940 variables, 66 segundos, **48,5 GB de pico** en una
+VM de 60 GB. Está al límite; si se agregan variables hay que procesar por partes.
+
+---
+
+## 3. ¿Reentrenar sirve? (`tools/ventana_corrida.py`, `tools/corte_probabilidad.py`)
+
+Dos esquemas, mes a mes:
+
+- **A estático:** un solo modelo, entrenado en 201907–201909, nunca se toca.
+- **B reentrena:** en el mes M entrena con `[M-5, M-4, M-3]`.
+
+En M = 201912 los dos coinciden por construcción: **ese es el control.**
+
+### El control encontró un bug y después pasó exacto
+
+En la primera corrida los dos brazos **no** dieron idéntico: corte 3740 contra
+5779. La causa era el sorteo del undersampling, que usaba `rng.random(len(df))`
+y por lo tanto caía sobre filas distintas según cuántos meses se hubieran
+cargado. Misma receta, distinto 20% de negativos.
+
+El accidente midió algo útil: cambiando **solo** qué negativos entraban, la
+ganancia se movió menos del 1% pero el "k óptimo" se movió **un 55%**. *El corte
+elegido en un solo mes de validación es ruido.*
+
+Arreglado (el sorteo ahora está atado al par `cliente, mes`), el control da
+**diferencia máxima 0,00e+00**. Las comparaciones de acá en adelante son limpias.
+
+### El estático no se degrada de a poco: se cae de un acantilado
+
+Techo de ganancia por mes, en millones. El "techo" es lo que el modelo habría
+ganado con el corte perfecto de ese mes: mide la **calidad del ordenamiento**,
+sin el ruido de elegir el corte.
+
+| mes | A estático | B reentrena | |
+|---|---|---|---|
+| 201912 | 300,9 | 300,9 | control |
+| 202001 | 254,6 | 252,4 | −1% |
+| 202002 | 57,6 | 58,3 | +1% |
+| 202003 | 146,7 | 149,2 | +2% |
+| 202004 | 164,4 | 173,9 | +6% |
+| 202005 | 227,0 | 213,6 | −6% |
+| 202006 | **75,0** | **204,6** | **+173%** |
+| **total** | **1.226** | **1.353** | **+10%** |
+
+Seis meses de empate y después 2,7 veces. **Todo el +10% del total es 202006.**
+Un modelo entrenado en 2019 aguanta unos siete meses y después se desarma.
+
+Esa es la respuesta medida a "cada cuánto reentrenar", y es un argumento mejor
+que "porque los datos cambian".
+
+---
+
+## 4. ¿El corte se tunea o se deduce? (`tools/corte_probabilidad.py`)
+
+La consigna fija el punto de equilibrio: estimular paga mientras
+`P(BAJA+2) > 27.500 / 1.100.000 = 2,5%`. No hay nada que elegir ni que validar.
+
+Para usar ese umbral el modelo tiene que devolver una probabilidad honesta, y el
+de la sección 3 no la devolvía, por dos razones:
+
+1. su objetivo era *BAJA+1 o BAJA+2 juntas* (BAJA+1 con peso 0,5), y **BAJA+1 no
+   paga nada**: económicamente es un negativo;
+2. el undersampling tira el 80% de los negativos, lo que **infla las
+   probabilidades unas 5 veces** (verificado: tasa real 0,400% → muestra 1,973%).
+
+Así que acá el objetivo es BAJA+2 contra todo lo demás, sin pesos, y la
+probabilidad se desinfla analíticamente: `odds_real = s · odds_muestra` con
+s = 0,2. Verificado: devuelve 0,00401 contra 0,00400 real.
+
+### Resultado
+
+Totales de los 7 meses, en millones:
+
+| esquema | umbral 2,5% | top-k tuneado | techo |
+|---|---|---|---|
+| A estático | **577** | 1.168 | 1.226 |
+| B reentrena | **1.253** | 1.235 | 1.353 |
+
+Dos lecturas, una buena y una importante:
+
+**El umbral empata con el top-k, sin tener nada que elegir.** 1.253 contra 1.235
+es un +1,5%, que con 3 semillas es un empate, no una victoria. Pero empata *sin
+mes de validación*: ese mes se puede meter en el entrenamiento y hay un paso
+menos donde equivocarse.
+
+**Sobre el modelo estático el umbral revienta.** En 202006 manda **39.386
+clientes** en vez de ~4.800 y pierde 530 millones. La causa es calibración:
+promete 5,4% y la realidad es 1,3%. El reentrenado en el mismo mes promete 5,1% y
+cumple 5,5%.
+
+Y acá está el punto que no es obvio: **el top-k esconde esa podredumbre y el
+umbral la desnuda.** En 202006 el top-k del estático saca el 96% de su techo y
+parece perfectamente sano, porque usa solo el *orden*, y el orden sobrevive
+aunque los números estén inflados. El umbral mira el número, y el número ya es
+mentira.
+
+> **Deducir el corte y reentrenar no son dos decisiones independientes, son un
+> paquete.** Con el corte deducido y sin reentrenar, un día cualquiera mandás 39
+> mil estímulos. Con el top-k podés arrastrar un modelo podrido meses sin
+> enterarte.
+
+### Lo que falló: 202002 no se arregla con el corte
+
+Esperábamos que el umbral se encogiera solo en un mes deprimido. **No pasó:**
+mandó 4.436 clientes cuando el óptimo era 1.466, casi lo mismo que en un mes
+normal, y sacó el 40% del techo.
+
+La razón es que el modelo no ve el shock: las variables de febrero no dicen "en
+abril cierran los bancos". **202002 no es un problema de corte, es un agujero.**
+
+---
+
+## 5. Resultado negativo: la calibración empeora todo (`tools/calibrar.py`)
+
+Si recalibrar barato reemplazara reentrenar caro, el pipeline sería mucho más
+simple. Probamos cinco variantes con isotónica, todas cortando en 2,5%.
+
+Totales de 7 meses, en millones:
+
+| cómo se decide el corte | total | % de su techo |
+|---|---|---|
+| B reentrena + corrección analítica | **1.253** | 93% |
+| B reentrena + top-k tuneado | 1.235 | 91% |
+| A estático + top-k tuneado | 1.168 | 95% |
+| B reentrena + isotónica mensual | 844 | 62% |
+| A estático + isotónica fija (201910) | 764 | 62% |
+| A estático + corrección analítica | 577 | 47% |
+| A estático + isotónica mensual | **380** | **31%** |
+
+**La isotónica empeora todo, y reajustarla cada mes es la peor de las siete.**
+
+El mecanismo: la curva se ajusta en M-2 y se aplica en M, lo que supone que la
+relación entre lo que el modelo puntúa y cuánta gente se va de verdad se mantiene
+estable dos meses. No se mantiene — *y esa inestabilidad es exactamente lo que
+queríamos arreglar*. El arreglo depende de que el problema no exista.
+
+Se ve en dos meses:
+
+- **202004:** la curva se ajustó en 202002, el mes del derrumbe. Aplasta todo
+  hacia abajo, así que casi nadie pasa el 2,5%: manda **1.414 clientes**.
+- **202006:** la curva ajustada en 202004 empuja para arriba: manda **44.306** y
+  pierde 647 millones, peor que sin calibrar.
+
+La isotónica no corrige la deriva: **trasplanta el nivel de riesgo de un mes al
+otro.** En 202006 el modelo recalibrado sigue prometiendo 3,7% y cumpliendo 1,2%.
+Ni siquiera logró calibrar.
+
+Detalle que vale la pena contar: **una corrección analítica de un solo parámetro,
+deducida de la teoría, le gana a un ajuste no paramétrico flexible.** La
+isotónica tiene toda la libertad del mundo para ajustarse… al mes equivocado.
+
+**Conclusión general:** lo único estable mes a mes es el **orden**; el nivel
+absoluto de riesgo no lo es. Todo criterio que dependa del nivel hereda esa
+inestabilidad. El umbral de 2,5% funciona en B no porque sea robusto, sino porque
+reentrenar mantiene el nivel fresco.
+
+---
+
+## 6. Configuración recomendada
+
+| decisión | valor | evidencia |
+|---|---|---|
+| Ventana de entrenamiento | los 3 últimos meses **etiquetados** (`M-5, M-4, M-3`) | sección 3 |
+| Cadencia de reentrenamiento | cada mes | sección 3: el acantilado a los 7 meses |
+| Objetivo | BAJA+2 contra el resto, sin pesos | sección 4 (pero ver "abierto") |
+| Undersampling de negativos | 0,2, con desinflado analítico | sección 4 |
+| Corte | `P(BAJA+2) > 2,5%`, deducido | sección 4 |
+| Calibración extra | **ninguna** | sección 5 |
+| Ensamble | promedio de semillas | 3 semillas en los experimentos; subir a 20 |
+
+Total medido con esta configuración: **1.253 millones** sobre 7 meses, 93% del
+techo alcanzable.
+
+---
+
+## 7. Lo que queda abierto
+
+**Objetivo: ¿BAJA+2 solo, o BAJA+1 como medio positivo?** Los dos experimentos
+usaron objetivos distintos, así que sus techos no son comparables punto a punto,
+pero la señal va en contra de lo que elegimos: con BAJA+1 como medio positivo el
+techo de A fue **1.314** y el de B **1.377**, contra 1.226 y 1.353 con el
+objetivo limpio. En 202006 la diferencia para A es grande (128 contra 75). O sea
+que BAJA+1 parece aportar señal útil. Hay un trade-off real: el objetivo limpio
+es el que habilita el umbral deducido. **Falta un experimento controlado** — los
+números de BAJA+1 vienen de la corrida que tenía el bug del sorteo.
+
+**El orden de lo que falta, y por qué ese orden:**
+
+1. **Curva de rondas.** Las 500 rondas están puestas a dedo, sin early stopping.
+   Se entrena una vez y se evalúa la ganancia a 100, 200, … 1500 rondas con
+   `num_iteration` sobre el mismo modelo: un solo ajuste da toda la curva. Es lo
+   más barato y puede valer más que todo lo demás.
+2. **Canaritos / null importance.** 940 variables con `feature_fraction 0.5`:
+   cada árbol mira ~470 columnas. Si hay 600 de ruido, el modelo gasta casi todo
+   su presupuesto en ruido.
+3. **Optuna, al final.** Puntuando la **ganancia sobre ventana corrida**, no el
+   AUC de un mes: ya demostramos que elegir *un* número en *un* mes es ruido, y
+   Optuna elige ocho a la vez. Y puntuando **meses de 2019 solamente** (201906 a
+   201912 son usables con todo el entrenamiento dentro de 2019), para no gastar
+   más el holdout. Correrlo antes de 1 y 2 es tunear para un espacio de variables
+   que después vamos a cambiar.
+
+---
+
+## 8. Pendientes operativos
+
+- **`src/config.py` tiene las constantes de la competencia 01** (780.000 /
+  20.000). La razón es la misma (39), así que el corte del 2,5% no cambia, pero
+  **toda ganancia reportada queda 37,5% baja**. Hay que corregirlo.
+- **`src/fe.py` no está enchufado** a `src/paso03_fe.py` ni al resto de `run.py`.
+- **La VM se apaga sola, y no es un error.** El programa `memcpu` de la cátedra
+  (`/home/ds/machina/`) la apaga cuando se cumplen **las tres cosas juntas**: CPU
+  bajo 10% por más de 15 min, sin actividad de escritorio por más de 30 min, y
+  sin archivos tocados por más de 30 min. Cuida el crédito de Google y **no corta
+  una corrida** (mientras entrena, la CPU está alta). Pero si el jueves nos
+  quedamos 30 minutos hablando sin tocar nada, se apaga. **No desactivarlo.**
+- **El intérprete de la VM es `/home/ds/.venv/bin/python`.** El `python3` del
+  sistema no tiene pandas.
+
+---
+
+## 9. Cómo reproducir
+
+En la VM, como usuario `ds`:
+
+```
+/home/ds/.venv/bin/python tools/armar_panel.py          # panel + verificación
+/home/ds/.venv/bin/python tools/armar_features.py       # 940 variables
+/home/ds/.venv/bin/python tools/prueba_lags.py          # test del bug de lags
+/home/ds/.venv/bin/python tools/ventana_corrida.py      # sección 3
+/home/ds/.venv/bin/python tools/corte_probabilidad.py   # secciones 3 y 4
+/home/ds/.venv/bin/python tools/calibrar.py             # sección 5
+```
+
+Cada script cachea sus predicciones por semilla en `.npy`, así que se puede
+cortar y retomar sin perder lo hecho. `calibrar.py` reusa el caché de
+`corte_probabilidad.py`.
