@@ -1,0 +1,231 @@
+"""Banco de pruebas que respeta la consigna: SOLO meses de 2019.
+
+Por que existe este archivo
+---------------------------
+Los experimentos de `docs/hallazgos.md` §3, §4 y §5 puntuaron meses de 2020.
+La consigna reserva 2020 para la corrida en vivo: las estrategias y los
+modelos se definen con 201901-201912 y nada mas. Este modulo es el piso comun
+para rehacerlos sin salirse de ahi, y para que la busqueda de Optuna corra
+sobre el mismo esquema.
+
+El limite que no es obvio
+-------------------------
+`clase_ternaria` no se observa, se deduce de la presencia: un cliente es
+BAJA+2 en el mes m si esta en m, esta en m+1 y no esta en m+2. Entonces la
+etiqueta de 201911 necesita 202001, y la de 201912 necesita 202002. **Las dos
+estan contaminadas** aunque el mes en si sea de 2019, y el parquet de features
+las trae calculadas igual porque se armo con el panel completo.
+
+El ultimo mes con etiqueta legitima es **201910**. `verificar()` lo hace
+cumplir: si un experimento pide entrenar o puntuar mas alla, se corta.
+
+El esquema
+----------
+Walk-forward igual al de produccion (`config.VENTANA_TRAIN = (5, 4, 3)`):
+
+    puntua 201906  entrena [201901, 201902, 201903]
+    puntua 201907  entrena [201902, 201903, 201904]
+    puntua 201908  entrena [201903, 201904, 201905]
+    puntua 201909  entrena [201904, 201905, 201906]
+    puntua 201910  entrena [201905, 201906, 201907]
+
+Cinco meses de evaluacion, que son pocos: es el precio de hacerlo bien. Y
+201901 arrastra el 61% de sus variables en nulo porque no tiene pasado del
+cual sacar lags (de 201903 en adelante se estabiliza en ~16%). Por eso los
+experimentos que necesitan la medicion mas limpia usan `MESES_SCORE_CORTO`.
+"""
+import os
+import time
+
+import numpy as np
+import pandas as pd
+import lightgbm as lgb
+
+FEATS = "/home/ds/datasets/features_201901_202006.parquet"
+CACHE = "/home/ds/modelo/lab2019"
+
+# --- negocio (competencia 02) ---
+GANANCIA_ACIERTO = 1_072_500
+COSTO_ESTIMULO = 27_500
+EQUILIBRIO = COSTO_ESTIMULO / (GANANCIA_ACIERTO + COSTO_ESTIMULO)     # 0,025
+RETENCION = 0.2
+
+# --- el esquema ---
+ULTIMO_MES_ETIQUETABLE = 201910
+MESES_SCORE = [201906, 201907, 201908, 201909, 201910]
+MESES_SCORE_CORTO = [201908, 201909, 201910]      # los de historia completa
+VENTANA = (5, 4, 3)
+
+SEMILLAS = (800011, 800029, 800053, 800077, 800101)
+RONDAS = 500
+PARAMS = dict(objective="binary", learning_rate=0.027, num_leaves=31,
+              min_data_in_leaf=200, feature_fraction=0.5, max_bin=255,
+              verbosity=-1, num_threads=8)
+FUERA = ("clase_ternaria", "numero_de_cliente", "mes_idx", "foto_mes")
+
+
+# ------------------------------------------------------------------ calendario
+def menos(mes: int, k: int) -> int:
+    i = (mes // 100) * 12 + (mes % 100) - 1 - k
+    return (i // 12) * 100 + (i % 12) + 1
+
+
+def ventana_de(mes: int) -> list:
+    """Los tres meses con los que se entrena para puntuar `mes`."""
+    return sorted(menos(mes, k) for k in VENTANA)
+
+
+def verificar(*grupos):
+    """Corta si algun mes pedido tiene etiqueta que depende de 2020."""
+    malos = sorted({m for g in grupos for m in g if m > ULTIMO_MES_ETIQUETABLE})
+    if malos:
+        raise SystemExit(
+            f"ALTO: {malos} tienen etiqueta que se dedujo con meses de 2020.\n"
+            f"La consigna permite definir modelos solo con 2019, y la etiqueta de\n"
+            f"201911 necesita 202001. El ultimo mes usable es {ULTIMO_MES_ETIQUETABLE}.")
+
+
+def esquema(meses_score=None) -> list:
+    """[(mes_a_puntuar, [meses_de_entrenamiento]), ...] ya verificado."""
+    meses_score = meses_score or MESES_SCORE
+    pares = [(m, ventana_de(m)) for m in meses_score]
+    verificar(meses_score, *[v for _, v in pares])
+    return pares
+
+
+# ------------------------------------------------------------------ mecanica
+def sorteo(cli, mes_i, semilla) -> np.ndarray:
+    """Un numero en [0,1) por (cliente, mes, semilla). El mismo que produccion.
+
+    Clave: no depende de la posicion de la fila ni de cuantos meses se
+    cargaron. Dos corridas que cargan distintos meses tienen que ver
+    exactamente los mismos negativos, y asi es.
+    """
+    u64 = np.uint64
+    with np.errstate(over="ignore"):
+        x = (cli.astype(u64) * u64(0x9E3779B97F4A7C15)
+             ^ (mes_i.astype(u64) + u64(0x165667B19E3779F9))
+             ^ (u64(int(semilla)) * u64(0xD6E8FEB86659FD93)))
+        x ^= x >> u64(33); x *= u64(0xFF51AFD7ED558CCD)
+        x ^= x >> u64(33); x *= u64(0xC4CEB9FE1A85EC53)
+        x ^= x >> u64(33)
+    return (x >> u64(11)).astype(np.float64) / float(1 << 53)
+
+
+def desinflar(p, s=RETENCION):
+    """Deshace el undersampling: odds_real = s * odds_muestra."""
+    p = np.clip(np.asarray(p, dtype="float64"), 1e-12, 1 - 1e-12)
+    odds = s * p / (1.0 - p)
+    return odds / (1.0 + odds)
+
+
+def ganancia(clase, enviar) -> float:
+    paga = np.asarray(clase) == "BAJA+2"
+    e = np.asarray(enviar).astype(bool)
+    return float(GANANCIA_ACIERTO * (e & paga).sum() - COSTO_ESTIMULO * (e & ~paga).sum())
+
+
+def techo(clase) -> float:
+    return float(GANANCIA_ACIERTO * (np.asarray(clase) == "BAJA+2").sum())
+
+
+def curva(clase, prob, pasos=400):
+    """Ganancia acumulada ordenando por probabilidad: sirve para el k optimo."""
+    orden = np.argsort(-np.asarray(prob), kind="stable")
+    paga = np.asarray(clase)[orden] == "BAJA+2"
+    acum = np.cumsum(np.where(paga, GANANCIA_ACIERTO, -COSTO_ESTIMULO))
+    ks = np.unique(np.linspace(1, len(acum), pasos).astype(int)) - 1
+    return ks + 1, acum[ks]
+
+
+# ------------------------------------------------------------------ datos
+_cols_modelo = None
+
+
+def columnas(subset=None) -> list:
+    """Las columnas de modelo; con `subset`, solo esas (y en ese orden)."""
+    global _cols_modelo
+    if _cols_modelo is None:
+        cabecera = pd.read_parquet(FEATS, filters=[("foto_mes", "==", 201909)],
+                                   columns=None).head(0)
+        _cols_modelo = [c for c in cabecera.columns if c not in FUERA]
+    if subset is None:
+        return list(_cols_modelo)
+    falta = [c for c in subset if c not in set(_cols_modelo)]
+    if falta:
+        raise SystemExit(f"columnas que no existen en el parquet: {falta[:5]}")
+    return list(subset)
+
+
+def cargar(meses, cols=None) -> pd.DataFrame:
+    """Lee solo los meses y columnas que hacen falta. Leer de mas cuesta minutos."""
+    pedidas = None if cols is None else list(dict.fromkeys(
+        list(cols) + ["clase_ternaria", "numero_de_cliente", "mes_idx", "foto_mes"]))
+    return pd.read_parquet(FEATS, filters=[("foto_mes", "in", sorted(set(meses)))],
+                           columns=pedidas).reset_index(drop=True)
+
+
+# ------------------------------------------------------------------ entrenar
+def entrenar_y_puntuar(meses_train, mes_score, cols=None, params=None,
+                       rondas=RONDAS, semillas=SEMILLAS, etiqueta=None,
+                       extra_cols=None, df=None):
+    """Entrena con `meses_train`, promedia semillas y puntua `mes_score`.
+
+    Devuelve (clase_del_mes, probabilidad_desinflada). Si se pasa `etiqueta`,
+    cachea las predicciones por semilla en disco: cortar y retomar sale gratis.
+    """
+    verificar(meses_train, [mes_score])
+    cols = columnas(cols)
+    params = {**PARAMS, **(params or {})}
+    if df is None:
+        df = cargar(sorted(set(meses_train) | {mes_score}), cols)
+
+    usar = cols + list(extra_cols or [])
+    es_train = df.foto_mes.isin(meses_train).to_numpy()
+    es_score = (df.foto_mes == mes_score).to_numpy()
+    clase = df.clase_ternaria.to_numpy()
+    y = (clase == "BAJA+2")                 # BAJA+1 no paga: es negativo
+    cli = df.numero_de_cliente.to_numpy()
+    mes_i = df.mes_idx.to_numpy()
+
+    ps = []
+    for s in semillas:
+        ruta = f"{CACHE}/{etiqueta}_{s}.npy" if etiqueta else None
+        if ruta and os.path.exists(ruta):
+            ps.append(np.load(ruta))
+            continue
+        t = time.time()
+        keep = es_train & (y | (sorteo(cli, mes_i, s) < RETENCION))
+        m = lgb.train({**params, "seed": int(s)},
+                      lgb.Dataset(df.loc[keep, usar], label=y[keep].astype(int)),
+                      num_boost_round=rondas)
+        p = m.predict(df.loc[es_score, usar]).astype("float32")
+        if ruta:
+            os.makedirs(CACHE, exist_ok=True)
+            np.save(ruta, p)
+        ps.append(p)
+        if etiqueta:
+            print(f"    {etiqueta} semilla {s}  {time.time()-t:.0f}s "
+                  f"({keep.sum()} filas, {y[keep].sum()} positivos)", flush=True)
+    return clase[es_score], desinflar(np.mean(ps, axis=0))
+
+
+def ganancia_del_esquema(meses_score=None, cols=None, params=None, rondas=RONDAS,
+                         semillas=SEMILLAS, etiqueta=None, detalle=False):
+    """Corre el walk-forward entero y suma la ganancia al umbral deducido.
+
+    Esta es la metrica con la que se compara todo: plata, no AUC.
+    """
+    filas, total = [], 0.0
+    for mes, train in esquema(meses_score):
+        clase, prob = entrenar_y_puntuar(
+            train, mes, cols=cols, params=params, rondas=rondas, semillas=semillas,
+            etiqueta=f"{etiqueta}_{mes}" if etiqueta else None)
+        env = prob > EQUILIBRIO
+        g = ganancia(clase, env)
+        total += g
+        filas.append(dict(mes=mes, enviados=int(env.sum()),
+                          baja2=int((clase == "BAJA+2").sum()),
+                          aciertos=int((env & (clase == "BAJA+2")).sum()),
+                          ganancia=g, techo=techo(clase)))
+    return (total, pd.DataFrame(filas)) if detalle else total
