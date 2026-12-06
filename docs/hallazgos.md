@@ -4,6 +4,29 @@ Lo que probamos, con qué números, y qué salió mal. Todo lo de acá está med
 sobre el dataset de la competencia 02, no es criterio ni intuición. Los scripts
 que producen cada tabla están en `tools/` y se nombran en cada sección.
 
+> ## ⚠️ Advertencia: qué de esto está contaminado
+>
+> La consigna dice, textual: *"Las estrategias y los modelos tienen que definirse
+> únicamente con datos del período 201901–201912"*. **Los experimentos de las
+> secciones 3, 4 y 5 puntuaron meses de 2020**, que es justamente lo que el
+> pipeline procesa como producción. Es una violación de esa restricción y hay que
+> leer el documento sabiéndolo.
+>
+> | conclusión | ¿se sostiene? |
+> |---|---|
+> | El corte es `P(BAJA+2) > 2,5%` | **Sí, entera.** Sale de dividir `27.500 / 1.100.000`, dos números de la consigna. No se ajustó contra ningún dato. |
+> | Reentrenar cada mes | **La decisión sí, la evidencia no.** La consigna permite explícitamente reentrenar dentro del pipeline; pero el número que la respalda (el acantilado de 202006) salió de mirar 2020. |
+> | Descartar la calibración isotónica | **No.** Es 100% de 2020. Hay que rehacerla. |
+> | Desinflar el undersampling | **Sí.** Es aritmética de probabilidades, verificado con datos simulados, sin tocar el dataset. |
+>
+> **Qué hay que hacer:** rehacer las secciones 3, 4 y 5 puntuando solo meses de
+> 2019. Se pueden puntuar 201906 a 201910 con todo el entrenamiento adentro del
+> período permitido. Es la Fase 3 del plan.
+>
+> Se deja escrito en vez de corregirlo en silencio porque el jueves nos pueden
+> preguntar de dónde salió cada número, y porque un resultado que no se puede
+> defender es peor que no tenerlo.
+
 Las cifras de ganancia usan **1.072.500 por acierto BAJA+2 y 27.500 por estímulo
 errado**, que son las de esta competencia. Ojo: `src/config.py` todavía tiene las
 de la competencia 01 (780.000 / 20.000) — ver "Pendientes".
