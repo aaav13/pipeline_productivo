@@ -260,7 +260,7 @@ def entrenar_y_puntuar(meses_train, mes_score, cols=None, params=None,
 
 
 def ganancia_del_esquema(meses_score=None, cols=None, params=None, rondas=RONDAS,
-                         semillas=SEMILLAS, etiqueta=None, detalle=False):
+                         semillas=SEMILLAS, etiqueta=None, detalle=False, df=None):
     """Corre el walk-forward entero y suma la ganancia al umbral deducido.
 
     Esta es la metrica con la que se compara todo: plata, no AUC.
@@ -269,7 +269,7 @@ def ganancia_del_esquema(meses_score=None, cols=None, params=None, rondas=RONDAS
     for mes, train in esquema(meses_score):
         clase, prob = entrenar_y_puntuar(
             train, mes, cols=cols, params=params, rondas=rondas, semillas=semillas,
-            etiqueta=f"{etiqueta}_{mes}" if etiqueta else None)
+            etiqueta=f"{etiqueta}_{mes}" if etiqueta else None, df=df)
         env = prob > EQUILIBRIO
         g = ganancia(clase, env)
         total += g

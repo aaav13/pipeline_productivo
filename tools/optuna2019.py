@@ -79,12 +79,12 @@ def espacio(trial):
     return p, trial.suggest_int("rondas", 150, 1200, log=True)
 
 
-def correr(params, rondas, cols, meses, semillas, trial=None):
+def correr(params, rondas, cols, meses, semillas, trial=None, df=None):
     """Suma la ganancia del esquema. Con `trial`, reporta mes a mes para poder podar."""
     total = 0.0
     for i, (mes, train) in enumerate(lab.esquema(meses)):
         clase, prob = lab.entrenar_y_puntuar(train, mes, cols=cols, params=params,
-                                             rondas=rondas, semillas=semillas)
+                                             rondas=rondas, semillas=semillas, df=df)
         total += lab.ganancia(clase, prob > lab.EQUILIBRIO)
         if trial is not None:
             trial.report(total, step=i)
@@ -104,6 +104,15 @@ def main():
     cols = variables()
     lab.esquema(MESES_BUSQUEDA)          # verifica antes de gastar una hora
 
+    # Los datos se leen UNA vez y se reusan en los 100 trials. Releerlos por
+    # trial son 15 segundos cada uno: media hora de VM tirada en leer lo mismo.
+    meses = sorted({m for M in MESES_CONFIRMA for m in lab.ventana_de(M)} | set(MESES_CONFIRMA))
+    lab.verificar(meses)
+    t0 = time.time()
+    df = lab.cargar(meses, cols)
+    print(f"datos en memoria: {len(df):,} filas x {len(cols)} variables "
+          f"en {time.time()-t0:.0f}s", flush=True)
+
     estudio = optuna.create_study(
         study_name=ESTUDIO, storage=DB, direction="maximize", load_if_exists=True,
         sampler=optuna.samplers.TPESampler(seed=800011, n_startup_trials=15),
@@ -119,7 +128,7 @@ def main():
     def objetivo(trial):
         p, rondas = espacio(trial)
         t = time.time()
-        g = correr(p, rondas, cols, MESES_BUSQUEDA, SEMILLAS_BUSQUEDA, trial)
+        g = correr(p, rondas, cols, MESES_BUSQUEDA, SEMILLAS_BUSQUEDA, trial, df=df)
         print(f"  trial {trial.number:3d}  {g:>15,.0f}   {time.time()-t:5.0f}s  "
               f"lr={p['learning_rate']:.4f} hojas={p['num_leaves']} "
               f"min={p['min_data_in_leaf']} ff={p['feature_fraction']:.2f} "
@@ -155,8 +164,8 @@ def main():
         t0 = time.time()
         g, det = lab.ganancia_del_esquema(MESES_CONFIRMA, cols=cols, params=p,
                                           rondas=rondas, semillas=SEMILLAS_CONFIRMA,
-                                          detalle=True)
-        filas.append(dict(nombre=nombre, ganancia=g, techo=det.techo.sum(),
+                                          detalle=True, df=df)
+        filas.append(dict(nombre=nombre, ganancia=g, techo_modelo=det.techo.sum(),
                           pct_techo=g / det.techo.sum(), enviados=int(det.enviados.sum()),
                           aciertos=int(det.aciertos.sum()), segundos=time.time() - t0,
                           **{f"g_{r.mes}": r.ganancia for r in det.itertuples()}))
