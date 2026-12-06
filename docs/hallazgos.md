@@ -66,8 +66,10 @@ un mes faltante produzca `NaN` y no un dato de otro mes.
 recibe `lag1 = NaN` en 202003 (antes recibía `10.0` y `delta1 = 20`). Pasa con
 pandas 2.3.3 y con 3.1.2.
 
-**Costo de las features:** 940 variables, 66 segundos, **48,5 GB de pico** en una
-VM de 60 GB. Está al límite; si se agregan variables hay que procesar por partes.
+**Costo de las features:** **1.280 variables de modelo** (1.284 columnas, de las que
+4 son claves) derivadas de 154 columnas base. Construir el panel entero de 18 meses
+tarda 66 segundos y toca un pico de **48,5 GB** en una VM de 60 GB. El pipeline no
+hace eso: usa una ventana de 9 meses y tarda **38 segundos**.
 
 ---
 
@@ -259,9 +261,9 @@ números de BAJA+1 vienen de la corrida que tenía el bug del sorteo.
    Se entrena una vez y se evalúa la ganancia a 100, 200, … 1500 rondas con
    `num_iteration` sobre el mismo modelo: un solo ajuste da toda la curva. Es lo
    más barato y puede valer más que todo lo demás.
-2. **Canaritos / null importance.** 940 variables con `feature_fraction 0.5`:
-   cada árbol mira ~470 columnas. Si hay 600 de ruido, el modelo gasta casi todo
-   su presupuesto en ruido.
+2. **Canaritos / null importance.** 1.280 variables con `feature_fraction 0.5`:
+   cada árbol mira ~640 columnas. Si la mitad es ruido, el modelo gasta la mitad
+   de su presupuesto en ruido.
 3. **Optuna, al final.** Puntuando la **ganancia sobre ventana corrida**, no el
    AUC de un mes: ya demostramos que elegir *un* número en *un* mes es ruido, y
    Optuna elige ocho a la vez. Y puntuando **meses de 2019 solamente** (201906 a
@@ -294,7 +296,7 @@ En la VM, como usuario `ds`:
 
 ```
 /home/ds/.venv/bin/python tools/armar_panel.py          # panel + verificación
-/home/ds/.venv/bin/python tools/armar_features.py       # 940 variables
+/home/ds/.venv/bin/python tools/armar_features.py       # 1.280 variables
 /home/ds/.venv/bin/python tools/prueba_lags.py          # test del bug de lags
 /home/ds/.venv/bin/python tools/ventana_corrida.py      # sección 3
 /home/ds/.venv/bin/python tools/corte_probabilidad.py   # secciones 3 y 4
@@ -304,3 +306,32 @@ En la VM, como usuario `ds`:
 Cada script cachea sus predicciones por semilla en `.npy`, así que se puede
 cortar y retomar sin perder lo hecho. `calibrar.py` reusa el caché de
 `corte_probabilidad.py`.
+
+---
+
+## 10. Primera corrida real del pipeline (202001)
+
+`uv run run.py 202001` en la VM, de punta a punta, con la historia 201901–201912
+ya sembrada. **379,6 segundos de los 900 que permite la consigna.**
+
+| paso | segundos | |
+|---|---|---|
+| 01 Ingesta | 1,5 | csv → parquet |
+| 02 Calidad pre | 0,0 | vacío todavía |
+| 03 FE | 38,4 | 9 meses, 1.205.820 filas, 1.280 variables |
+| 04 Calidad post | 0,0 | vacío todavía |
+| 05 Score | 339,3 | incluye entrenar E2 por única vez (166 s) |
+| 06 Target con retraso | 0,0 | vacío todavía |
+| 07 Dashboard | 0,4 | |
+| **total** | **379,6** | límite: 900 |
+
+**Salida:** `output/churn_202001.csv`, 142.929 clientes, **4.636 a estimular** (3,2%).
+Cae justo en el rango que habíamos medido para el umbral del 2,5%.
+
+**Lo que esto cambia:** E2 se entrena una sola vez, así que los meses siguientes
+cuestan ~214 s, no 380. Entrenar E1 con 5 semillas llevó 161 s, o sea **~32 s por
+semilla**. Descontando los ~50 s de costo fijo, entran cómodamente **15 semillas**
+(~480 s, total ~540 s) y queda margen. Mi estimación previa de 5 semillas era
+demasiado conservadora.
+
+Falta sumar al presupuesto los pasos 02, 04 y 06, que todavía están vacíos.
