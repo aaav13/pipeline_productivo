@@ -136,7 +136,9 @@ def main():
                               baja2=int((clase == "BAJA+2").sum()),
                               enviados=int(env.sum()),
                               aciertos=int((env & (clase == "BAJA+2")).sum()),
-                              ganancia=lab.ganancia(clase, env), techo=lab.techo(clase)))
+                              ganancia=lab.ganancia(clase, env),
+                              techo=lab.techo_modelo(clase, p),
+                              techo_perfecto=lab.techo_perfecto(clase)))
     r1 = pd.DataFrame(filas)
     r1["pct_techo"] = r1.ganancia / r1.techo
     r1.to_csv(SALIDA / "exp1_reentrenar.csv", index=False)
@@ -145,8 +147,10 @@ def main():
     print(f"\ntotal A_congelado {tot['A_congelado']:>15,.0f}")
     print(f"total B_reentrena {tot['B_reentrena']:>15,.0f}")
     print(f"reentrenar aporta {tot['B_reentrena'] - tot['A_congelado']:+,.0f} "
-          f"({tot['B_reentrena']/tot['A_congelado'] - 1:+.1%}) sobre "
-          f"{r1.techo.sum()/2:,.0f} de techo")
+          f"({tot['B_reentrena']/tot['A_congelado'] - 1:+.1%})")
+    th = r1.groupby("esquema")[["techo", "techo_perfecto"]].sum()
+    print("\ntecho del modelo (el mejor k posible) y techo de un oraculo:")
+    print(th.to_string(float_format=lambda x: f"{x:,.0f}"))
 
     # ------------------------------------------------------------- 2. el corte
     print("\n\n===== 2. EL CORTE: deducido contra tuneado =====")
@@ -197,8 +201,7 @@ def main():
                 env = pp > lab.EQUILIBRIO
                 filas.append(dict(mes=M, esquema=nombre, variante=var,
                                   enviados=int(env.sum()),
-                                  ganancia=lab.ganancia(clase, env),
-                                  techo=lab.techo(clase)))
+                                  ganancia=lab.ganancia(clase, env)))
     r3 = pd.DataFrame(filas)
     r3.to_csv(SALIDA / "exp3_calibracion.csv", index=False)
     print("\n-- ganancia por mes (millones) --")

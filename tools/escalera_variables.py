@@ -55,7 +55,7 @@ def main():
                                           etiqueta=etiq, detalle=True)
         seg = time.time() - t
         filas.append(dict(variables=n, ganancia=g, techo=det.techo.sum(),
-                          pct_techo=g / det.techo.sum(),
+                          pct_techo=g / det.techo.sum(),   # techo del modelo: el mejor k posible
                           enviados=int(det.enviados.sum()),
                           aciertos=int(det.aciertos.sum()), segundos=seg))
         print(f"  {n:>5} variables: {g:>15,.0f}  {g/det.techo.sum():5.1%} del techo  "

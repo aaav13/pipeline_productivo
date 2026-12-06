@@ -125,8 +125,26 @@ def ganancia(clase, enviar) -> float:
     return float(GANANCIA_ACIERTO * (e & paga).sum() - COSTO_ESTIMULO * (e & ~paga).sum())
 
 
-def techo(clase) -> float:
+def techo_perfecto(clase) -> float:
+    """Lo que ganaria un oraculo: manda a todos los BAJA+2 y a nadie mas.
+
+    Es inalcanzable por definicion y sirve de escala absoluta, no de objetivo.
+    No es el techo que usaban los experimentos viejos: ojo al comparar.
+    """
     return float(GANANCIA_ACIERTO * (np.asarray(clase) == "BAJA+2").sum())
+
+
+def techo_modelo(clase, prob) -> float:
+    """Lo mejor que se podia sacar de ESTE modelo, con el k perfecto del mes.
+
+    Es el techo que importa para juzgar la REGLA DE CORTE: separa "el modelo
+    ordena mal" de "cortamos en el lugar equivocado". Es el que usaban los
+    experimentos de hallazgos.md, asi que es el comparable.
+    """
+    return float(curva(clase, prob)[1].max())
+
+
+techo = techo_perfecto        # nombre viejo, para no romper lo que ya lo usa
 
 
 def curva(clase, prob, pasos=400):
@@ -258,5 +276,6 @@ def ganancia_del_esquema(meses_score=None, cols=None, params=None, rondas=RONDAS
         filas.append(dict(mes=mes, enviados=int(env.sum()),
                           baja2=int((clase == "BAJA+2").sum()),
                           aciertos=int((env & (clase == "BAJA+2")).sum()),
-                          ganancia=g, techo=techo(clase)))
+                          ganancia=g, techo=techo_modelo(clase, prob),
+                          techo_perfecto=techo_perfecto(clase)))
     return (total, pd.DataFrame(filas)) if detalle else total
