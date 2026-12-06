@@ -106,7 +106,9 @@ def main():
 
     lab.tomar_la_vm(f"optuna ({args.trials} trials)", "--forzar" in sys.argv)
     Path(lab.CACHE).mkdir(parents=True, exist_ok=True)
-    cols = variables()
+    # variables() devuelve None cuando no hay recorte; lab.columnas lo resuelve
+    # a la lista completa. Sin esto, cols queda en None y revienta mas abajo.
+    cols = lab.columnas(variables())
     lab.esquema(MESES_BUSQUEDA)          # verifica antes de gastar una hora
 
     # Los datos se leen UNA vez y se reusan en los 100 trials. Releerlos por
