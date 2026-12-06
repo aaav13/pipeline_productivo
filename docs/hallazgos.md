@@ -12,18 +12,22 @@ que producen cada tabla están en `tools/` y se nombran en cada sección.
 > pipeline procesa como producción. Es una violación de esa restricción y hay que
 > leer el documento sabiéndolo.
 >
+> **Las tres secciones ya se rehicieron dentro de 2019: está en la §12.** Esta tabla
+> queda actualizada con lo que pasó cuando se repitieron limpias.
+>
 > | conclusión | ¿se sostiene? |
 > |---|---|
-> | El corte es `P(BAJA+2) > 2,5%` | **Sí, entera.** Sale de dividir `27.500 / 1.100.000`, dos números de la consigna. No se ajustó contra ningún dato. |
-> | Reentrenar cada mes | **La decisión sí, la evidencia no.** La consigna permite explícitamente reentrenar dentro del pipeline; pero el número que la respalda (el acantilado de 202006) salió de mirar 2020. |
-> | Descartar la calibración isotónica | **No.** Es 100% de 2020. Hay que rehacerla. |
+> | El corte es `P(BAJA+2) > 2,5%` | **Sí, y ahora más fuerte.** Sale de dividir `27.500 / 1.100.000`, dos números de la consigna, sin ajustar contra ningún dato. Rehecho en 2019 (§12.2): saca 97,9% y 99,3% del techo del modelo y **le gana al top-k tuneado** en los dos esquemas. |
+> | Reentrenar cada mes | **La decisión sí; el motivo que le pusimos, no.** Rehecho en 2019 (§12.1): reentrenar aporta +2,3%, pero **el acantilado de los siete meses no existe** — a los siete meses el modelo congelado saca 98,9% de su techo. El derrumbe de 202006 no era envejecimiento, era 2020. Reentrenar es un seguro contra cambio de régimen, no un mantenimiento preventivo. |
+> | Descartar la calibración isotónica | **La decisión sí; "empeora todo", no.** Rehecho en 2019 (§12.3): la isotónica fija queda +0,1% (ruido) y la mensual −1,4%, lejos del desastre de 2020. Lo que sobrevive es el mecanismo: reajustarla cada mes trasplanta la tasa base de un mes al otro. No se usa porque es un engranaje más que no paga, no porque hunda. |
 > | Desinflar el undersampling | **Sí.** Es aritmética de probabilidades, verificado con datos simulados, sin tocar el dataset. |
+> | No recortar variables | **Sí, y es de 2019 entero** (§11). Nunca miró 2020. |
 >
-> **Qué hay que hacer:** rehacer las secciones 3, 4 y 5 puntuando solo meses de
-> 2019. Se pueden puntuar 201906 a 201910 con todo el entrenamiento adentro del
-> período permitido. Es la Fase 3 del plan, **en curso**: el banco de pruebas
-> limpio es `tools/lab2019.py` y la sección 11 ya está hecha enteramente dentro
-> de 2019.
+> **Qué se hizo:** las secciones 3, 4 y 5 se rehicieron puntuando solo meses de
+> 2019 (201906–201910, con todo el entrenamiento adentro del período permitido).
+> El banco de pruebas limpio es `tools/lab2019.py`; los resultados están en la
+> **§12**, y la §11 también es de 2019 entero. Las secciones 3, 4 y 5 se dejan como
+> estaban, para que se pueda ver qué dijo cada una y en qué se corrigió.
 >
 > **Un límite que no era obvio y conviene saber:** la etiqueta de 201911 necesita
 > 202001 y la de 201912 necesita 202002, porque BAJA+2 se deduce de la presencia
@@ -452,3 +456,114 @@ Medido contra el techo perfecto, el mejor modelo de esta tabla saca 39,2%.
 Medido contra el techo del modelo, 99,3%. Son dos preguntas distintas: la
 primera es "¿qué tan bueno es el modelo?", la segunda es "¿cortamos donde
 había que cortar?".
+
+---
+
+## 12. Los tres experimentos, rehechos dentro de 2019 (`tools/experimentos2019.py`)
+
+Esto es lo que faltaba: repetir las secciones 3, 4 y 5 sin tocar 2020. Walk-forward
+201906–201910, ventana de tres meses igual que producción, tres semillas, las 1.280
+variables. **Dos de las tres conclusiones cambian**, y una se refuerza.
+
+### El control, antes que nada
+
+En 201906 el modelo congelado y el reentrenado entrenan con los mismos tres meses,
+así que tienen que dar exactamente lo mismo. Dieron **diferencia máxima `0.00e+00`**.
+El muestreo está sano; es el mismo control que en su momento destapó el bug del
+sorteo por posición de fila.
+
+### 12.1 Reentrenar: sí, pero **no hay ningún acantilado**
+
+`A_congelado` entrena una vez en [201901, 201902, 201903] y envejece de 3 a 7 meses.
+`B_reentrena` usa siempre los tres meses más nuevos.
+
+| mes | antigüedad de A | A: enviados | A: ganancia | B: enviados | B: ganancia | ventaja de B |
+|---|---|---|---|---|---|---|
+| 201906 | 3 | 4.337 | 232.732.500 | 4.337 | 232.732.500 | — *(control)* |
+| 201907 | 4 | 3.852 | 295.570.000 | 3.639 | 293.727.500 | **−0,6%** |
+| 201908 | 5 | 4.762 | 202.345.000 | 4.091 | 208.697.500 | +3,1% |
+| 201909 | 6 | 4.847 | 233.007.500 | 3.654 | 251.515.000 | +7,9% |
+| 201910 | 7 | 4.999 | 281.627.500 | 4.736 | 287.760.000 | +2,2% |
+| **total** | | 22.797 | **1.245.282.500** | 20.457 | **1.274.432.500** | **+2,3%** |
+
+**La sección 3 decía que el modelo viejo se cae de un acantilado a los siete meses.
+En 2019 no pasa.** A los siete meses de antigüedad el congelado saca el 98,9% de su
+techo y pierde apenas 2,2% contra el reentrenado. Es más: a los cuatro meses el
+congelado **gana**.
+
+O sea que el derrumbe de 202006 (techo 75,0 contra 204,6 millones) no era una ley
+de envejecimiento de modelos. **Era 2020.** El modelo no se pudrió por viejo, se
+pudrió porque el mundo que había aprendido dejó de existir.
+
+Eso no cambia la decisión de reentrenar, pero sí cambia el argumento, y el argumento
+es lo que nos van a preguntar:
+
+> Reentrenar no sirve porque los modelos se vencen a los siete meses. Sirve porque
+> cuesta tres minutos por mes y es la única defensa contra un cambio de régimen que
+> no se puede anticipar. En un año tranquilo paga 2,3%; en 2020 pagó la diferencia
+> entre ganar y perder plata. Es un seguro, y se juzga por lo que cubre, no por lo
+> que rinde el mes promedio.
+
+Lo que sí aparece, en chiquito, es la señal que en 2020 fue un grito: **el congelado
+manda cada vez más gente** (4.337 → 4.999 mientras B se queda en 3.639–4.736). Son
+2.340 estímulos de más en cinco meses. En 202006 esa misma deriva llegó a 39.386.
+
+### 12.2 El corte deducido: confirmado, y ahora **le gana** al tuneado
+
+| esquema | corte deducido (2,5%) | top-k tuneado el mes anterior | k perfecto |
+|---|---|---|---|
+| A_congelado | **1.245.282.500** | 1.243.880.000 | 1.272.645.000 |
+| B_reentrena | **1.274.432.500** | 1.252.625.000 | 1.283.892.500 |
+
+El corte deducido saca **97,9%** (A) y **99,3%** (B) de lo máximo que se podía sacar
+de ese mismo modelo, y **le gana al top-k tuneado en los dos esquemas**: +0,1% en A
+y +1,7% en B. En 2020 empataban; acá el deducido es mejor.
+
+El motivo es el mismo que ya habíamos visto: el `k` óptimo se mueve mucho de mes a
+mes (3.010 a 5.148 en estos cinco meses), así que copiar el `k` del mes pasado es
+copiar un número que ya cambió. El 2,5% no se mueve nunca porque no sale de los
+datos, sale de dividir dos números de la consigna.
+
+Esta es la conclusión que **sale fortalecida** de rehacer todo: era la única que ya
+se sostenía por argumento, y ahora además tiene evidencia limpia.
+
+*(Nota: `pct_techo` da 100,6% en un caso. No le ganamos al techo: `curva()` evalúa
+400 valores de `k`, así que el "k perfecto" es aproximado y el corte por probabilidad
+puede caer entre dos puntos de la grilla.)*
+
+### 12.3 Calibración: **la sección 5 era demasiado categórica**
+
+| esquema | variante | total 5 meses | contra la analítica |
+|---|---|---|---|
+| B_reentrena | iso_fija | 1.275.917.500 | **+0,12%** |
+| B_reentrena | **analítica** | 1.274.432.500 | — |
+| B_reentrena | iso_mensual | 1.256.282.500 | −1,42% |
+| A_congelado | iso_fija | 1.246.685.000 | +0,11% |
+| A_congelado | **analítica** | 1.245.282.500 | — |
+| A_congelado | iso_mensual | 1.242.312.500 | −0,24% |
+
+La sección 5 decía que la isotónica *empeora todo*. **Con datos de 2019, no.** La
+isotónica fija sale un pelo mejor —0,1%, que es ruido— y la mensual sale peor, pero
+1,4%, no el desastre de 2020 (31% del techo).
+
+Lo que sobrevive es el **mecanismo**, que era la parte interesante: reajustar la
+isotónica cada mes trasplanta el nivel de riesgo del mes pasado al actual. Se ve en
+los envíos de 201910: la mensual manda 3.212 clientes contra 4.736 de la analítica,
+porque aprendió la tasa base de 201909 y la aplicó donde no correspondía. Cuanto más
+se mueve la tasa base, peor sale: en 2019 se mueve poco y pierde poco; en 2020 se
+movió mucho y perdió mucho.
+
+**La decisión no cambia, el motivo sí.** No usamos isotónica, pero no porque sea
+mucho peor: porque es un engranaje más, que en el mejor caso aporta una diferencia
+indistinguible del ruido y en el peor te hunde cuando más lo necesitás. Un
+desinflado analítico es una división y no tiene nada que se pueda desajustar.
+
+### 12.4 Lo que esto deja claro sobre la regla de campeona
+
+El veto por salud de la regla campeón-retador (DECISIONES 11) se calibró contra el
+derrumbe de 202006. **En los cinco meses de 2019 nunca se habría disparado**: el peor
+caso manda al 3,7% de la cartera, muy lejos del tope del 12%.
+
+Eso está bien: es un freno de emergencia, no un control de uso diario. Pero conviene
+decirlo derecho el jueves — *la única evidencia del modo de falla que ese veto
+previene viene de 2020*. En un año tranquilo el veto no hace nada, y así tiene que ser.
