@@ -166,27 +166,58 @@ def cargar(meses, cols=None) -> pd.DataFrame:
 
 
 # ------------------------------------------------------------------ entrenar
+def entrenar_boosters(df, meses_train, cols, params=None, rondas=RONDAS,
+                      semillas=SEMILLAS, verboso=False):
+    """Entrena un modelo por semilla. Devuelve la lista de boosters.
+
+    Esta separado de la prediccion a proposito: un modelo estatico se entrena
+    UNA vez y se usa para puntuar muchos meses. Entrenarlo cinco veces para
+    puntuar cinco meses seria tirar veinte minutos de VM por corrida.
+    """
+    verificar(meses_train)
+    params = {**PARAMS, **(params or {})}
+    es_train = df.foto_mes.isin(meses_train).to_numpy()
+    y = (df.clase_ternaria.to_numpy() == "BAJA+2")      # BAJA+1 no paga: es negativo
+    cli, mes_i = df.numero_de_cliente.to_numpy(), df.mes_idx.to_numpy()
+
+    out = []
+    for s in semillas:
+        t = time.time()
+        keep = es_train & (y | (sorteo(cli, mes_i, s) < RETENCION))
+        out.append(lgb.train({**params, "seed": int(s)},
+                             lgb.Dataset(df.loc[keep, cols], label=y[keep].astype(int)),
+                             num_boost_round=rondas))
+        if verboso:
+            print(f"    semilla {s}  {time.time()-t:.0f}s "
+                  f"({keep.sum()} filas, {y[keep].sum()} positivos)", flush=True)
+    return out
+
+
+def predecir(boosters, df, cols, mask=None):
+    """Promedia las semillas y desinfla. Devuelve la probabilidad real de BAJA+2."""
+    x = df[cols] if mask is None else df.loc[mask, cols]
+    return desinflar(np.mean([b.predict(x) for b in boosters], axis=0))
+
+
 def entrenar_y_puntuar(meses_train, mes_score, cols=None, params=None,
-                       rondas=RONDAS, semillas=SEMILLAS, etiqueta=None,
-                       extra_cols=None, df=None):
+                       rondas=RONDAS, semillas=SEMILLAS, etiqueta=None, df=None):
     """Entrena con `meses_train`, promedia semillas y puntua `mes_score`.
 
-    Devuelve (clase_del_mes, probabilidad_desinflada). Si se pasa `etiqueta`,
-    cachea las predicciones por semilla en disco: cortar y retomar sale gratis.
+    Devuelve (clase_del_mes, probabilidad_desinflada). Con `etiqueta`, cachea
+    la prediccion CRUDA de cada semilla por separado: asi una corrida cortada
+    a la mitad retoma sin repetir las semillas que ya hizo, y dos experimentos
+    distintos que necesitan el mismo modelo lo entrenan una sola vez.
     """
     verificar(meses_train, [mes_score])
     cols = columnas(cols)
     params = {**PARAMS, **(params or {})}
     if df is None:
         df = cargar(sorted(set(meses_train) | {mes_score}), cols)
-
-    usar = cols + list(extra_cols or [])
     es_train = df.foto_mes.isin(meses_train).to_numpy()
     es_score = (df.foto_mes == mes_score).to_numpy()
     clase = df.clase_ternaria.to_numpy()
     y = (clase == "BAJA+2")                 # BAJA+1 no paga: es negativo
-    cli = df.numero_de_cliente.to_numpy()
-    mes_i = df.mes_idx.to_numpy()
+    cli, mes_i = df.numero_de_cliente.to_numpy(), df.mes_idx.to_numpy()
 
     ps = []
     for s in semillas:
@@ -197,9 +228,9 @@ def entrenar_y_puntuar(meses_train, mes_score, cols=None, params=None,
         t = time.time()
         keep = es_train & (y | (sorteo(cli, mes_i, s) < RETENCION))
         m = lgb.train({**params, "seed": int(s)},
-                      lgb.Dataset(df.loc[keep, usar], label=y[keep].astype(int)),
+                      lgb.Dataset(df.loc[keep, cols], label=y[keep].astype(int)),
                       num_boost_round=rondas)
-        p = m.predict(df.loc[es_score, usar]).astype("float32")
+        p = m.predict(df.loc[es_score, cols]).astype("float32")
         if ruta:
             os.makedirs(CACHE, exist_ok=True)
             np.save(ruta, p)
