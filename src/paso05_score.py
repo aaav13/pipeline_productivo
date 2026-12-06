@@ -147,27 +147,111 @@ def _cargar_o_entrenar_e2(feats, cols):
 
 # --------------------------------------------------------------- campeon-retador
 
-def elegir_campeon(periodo: int) -> tuple:
-    """DECISIONES 11: manda E1 hasta que haya ganancia realizada que diga otra cosa.
-
-    paso06 llena la tabla `ganancia` dos meses despues de cada corrida. Mientras
-    no haya al menos MESES_PARA_CAMBIAR_CAMPEON meses cerrados, no hay evidencia
-    y gobierna el default, que es el que medimos mejor (docs/hallazgos.md §3).
-    """
+def _tasas_historicas(periodo: int) -> dict:
+    """Que fraccion de la cartera venia mandando cada estrategia, antes de este mes."""
     if not config.DB.exists():
-        return config.CAMPEON_POR_DEFECTO, "no hay historial todavia"
+        return {}
     try:
         con = duckdb.connect(str(config.DB), read_only=True)
-        t = con.sql("SELECT estrategia, sum(ganancia) g, count(*) n FROM ganancia "
-                    "GROUP BY estrategia ORDER BY g DESC").df()
+        d = con.sql(f"SELECT estrategia, median(tasa) t FROM ("
+                    f"  SELECT estrategia, periodo, avg(enviar) tasa FROM scores "
+                    f"  WHERE periodo < {periodo} GROUP BY estrategia, periodo) GROUP BY estrategia").df()
         con.close()
     except Exception:
-        return config.CAMPEON_POR_DEFECTO, "no hay historial todavia"
+        return {}
+    return dict(zip(d.estrategia, d.t))
 
-    if t.empty or int(t.n.min()) < config.MESES_PARA_CAMBIAR_CAMPEON:
-        return config.CAMPEON_POR_DEFECTO, "faltan meses cerrados para comparar"
-    gana = t.iloc[0]
-    return gana.estrategia, "mejor ganancia realizada en %d meses cerrados" % int(gana.n)
+
+def _ganancias_cerradas() -> pd.DataFrame:
+    if not config.DB.exists():
+        return pd.DataFrame()
+    try:
+        con = duckdb.connect(str(config.DB), read_only=True)
+        d = con.sql("SELECT estrategia, sum(ganancia) g, count(*) n "
+                    "FROM ganancia GROUP BY estrategia").df()
+        con.close()
+        return d
+    except Exception:
+        return pd.DataFrame()
+
+
+def _incumbente(periodo: int) -> str:
+    """El campeon del mes pasado. Un retador tiene que destronarlo, no empatarle."""
+    if not config.DB.exists():
+        return config.CAMPEON_POR_DEFECTO
+    try:
+        con = duckdb.connect(str(config.DB), read_only=True)
+        d = con.sql(f"SELECT campeon FROM corridas WHERE periodo < {periodo} "
+                    f"ORDER BY periodo DESC LIMIT 1").df()
+        con.close()
+        if not d.empty and d.campeon.iloc[0] not in ("", "—"):
+            return str(d.campeon.iloc[0])
+    except Exception:
+        pass
+    return config.CAMPEON_POR_DEFECTO
+
+
+def elegir_campeon(periodo: int, salidas: dict) -> tuple:
+    """Quien manda la recomendacion de este mes. Devuelve (estrategia, motivo, vetos).
+
+    El orden importa y es al reves de lo que uno haria:
+
+      1. Quien esta SANO. Un modelo cuyas probabilidades se corrieron no puede
+         ser campeon, gane lo que gane. Se descarta antes de comparar nada.
+         La senal es inequivoca: medimos un modelo que paso de mandar 4.800
+         clientes a mandar 39.386 (docs/hallazgos.md §4).
+
+      2. Entre los sanos, quien gana por MARGEN. La diferencia de ganancia
+         entre dos modelos en un mes es ruido: en 202001 fueron 1,2%. Con dos
+         modelos empatados dentro del ruido, la respuesta correcta no es
+         elegir uno, es no moverse.
+
+    O sea: la pregunta no es "quien gano mas el mes pasado" sino "en quien se
+    puede confiar todavia".
+    """
+    hist = _tasas_historicas(periodo)
+    sanos, vetos = [], {}
+    for est, (_, env) in salidas.items():
+        tasa = float(np.mean(env))
+        previa = hist.get(est)
+        if tasa > config.VETO_TASA_ABSOLUTA:
+            vetos[est] = f"manda al {tasa:.1%} de la cartera (tope {config.VETO_TASA_ABSOLUTA:.0%})"
+        elif previa and tasa > config.VETO_FACTOR * previa:
+            vetos[est] = f"manda al {tasa:.1%}, {tasa/previa:.1f} veces lo que venia mandando ({previa:.1%})"
+        else:
+            sanos.append(est)
+
+    incumbente = _incumbente(periodo)
+
+    if not sanos:
+        return incumbente, "TODAS las estrategias vetadas por calibracion; sigue el incumbente", vetos
+    if incumbente not in sanos:
+        elegido = sorted(sanos)[0]
+        return elegido, f"el incumbente {incumbente} quedo vetado", vetos
+
+    g = _ganancias_cerradas()
+    if g.empty or int(g.n.min()) < config.MESES_PARA_CAMBIAR_CAMPEON:
+        cerrados = 0 if g.empty else int(g.n.min())
+        return incumbente, f"solo {cerrados} meses cerrados, faltan {config.MESES_PARA_CAMBIAR_CAMPEON}", vetos
+
+    g = g[g.estrategia.isin(sanos)]
+    if g.empty:
+        return incumbente, "ninguna estrategia sana tiene ganancia cerrada", vetos
+
+    mejor = g.sort_values("g", ascending=False).iloc[0]
+    if mejor.estrategia == incumbente:
+        return incumbente, f"sigue siendo el mejor en {int(mejor.n)} meses cerrados", vetos
+
+    base = g[g.estrategia == incumbente]
+    if base.empty:
+        return str(mejor.estrategia), "el incumbente no tiene ganancia cerrada", vetos
+
+    ventaja = mejor.g / base.g.iloc[0] - 1
+    if ventaja < config.MARGEN_CAMPEON:
+        return incumbente, (f"{mejor.estrategia} gana por {ventaja:+.1%}, menos que el margen "
+                            f"de {config.MARGEN_CAMPEON:.0%}: empatar no destrona"), vetos
+    return str(mejor.estrategia), (f"destrona a {incumbente} por {ventaja:+.1%} en "
+                                   f"{int(mejor.n)} meses cerrados"), vetos
 
 
 # --------------------------------------------------------------- paso
@@ -199,9 +283,12 @@ def run(ctx: config.Contexto) -> None:
     salidas[E2] = (p2, env2)
 
     # --- quien manda este mes
-    campeon, motivo = elegir_campeon(ctx.periodo)
+    campeon, motivo, vetos = elegir_campeon(ctx.periodo, salidas)
     ctx.campeon = campeon
     log.info("Campeon de %d: %s (%s)", ctx.periodo, campeon, motivo)
+    for est, razon in vetos.items():
+        ctx.alertas.append(f"Veto a '{est}': {razon}. No puede ser campeon este mes.")
+        log.warning("Veto a %s: %s", est, razon)
 
     # --- el archivo que usa marketing
     prob, env = salidas[campeon]
@@ -231,6 +318,7 @@ def run(ctx: config.Contexto) -> None:
 
     ctx.resumen["campeon"] = campeon
     ctx.resumen["motivo_campeon"] = motivo
+    ctx.resumen["vetadas"] = ", ".join(vetos) if vetos else "—"
 
     # Alarma barata que sale directo de lo medido: si de golpe manda muchisimos
     # mas, las probabilidades se pudrieron y hay que mirar el modelo.

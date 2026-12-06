@@ -38,9 +38,15 @@ PARAMS_LGB = dict(objective="binary", learning_rate=0.027, num_leaves=31,
                   min_data_in_leaf=200, feature_fraction=0.5, max_bin=255,
                   verbosity=-1, num_threads=8)
 
-# Campeón por defecto mientras no haya ganancia realizada suficiente (DECISIONES 11).
+# --- Regla campeón-retador (DECISIONES 11) ---------------------------------
+# Primero se pregunta quién está SANO, y recién después quién ganó más.
+# La comparación de ganancia entre dos meses es ruido (1,2% de diferencia en
+# 202001); que un modelo pase a mandar 8 veces más clientes, no lo es.
 CAMPEON_POR_DEFECTO = "E1_reentrena"
-MESES_PARA_CAMBIAR_CAMPEON = 2   # meses con ganancia conocida antes de dejar que los datos manden
+MESES_PARA_CAMBIAR_CAMPEON = 2    # meses cerrados antes de dejar que los datos manden
+MARGEN_CAMPEON = 0.05             # el retador no destrona empatando: tiene que ganar por 5%
+VETO_TASA_ABSOLUTA = 0.12         # mandar a más del 12% de la cartera es señal de alarma
+VETO_FACTOR = 2.0                 # o el doble de lo que esa misma estrategia venía mandando
 
 
 class ErrorBloqueante(Exception):
