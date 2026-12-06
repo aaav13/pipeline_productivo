@@ -46,6 +46,11 @@ def anterior(m):
     return lab.menos(m, 1)
 
 
+def indice(mes):
+    """yyyymm -> un entero corrido, para poder restar meses."""
+    return (mes // 100) * 12 + (mes % 100)
+
+
 def prob_cacheada(nombre, hacer):
     f = CACHE / f"{nombre}.npy"
     if f.exists():
@@ -128,10 +133,8 @@ def main():
         for nombre, f in esquemas.items():
             p = f(M, M)
             env = p > lab.EQUILIBRIO
-            antig = (M // 100 * 12 + M % 100) - (max(A_TRAIN if nombre == "A_congelado"
-                                                     else lab.ventana_de(M)) // 100 * 12 +
-                                                 max(A_TRAIN if nombre == "A_congelado"
-                                                     else lab.ventana_de(M)) % 100)
+            train = A_TRAIN if nombre == "A_congelado" else lab.ventana_de(M)
+            antig = indice(M) - indice(max(train))      # meses desde el ultimo dato visto
             filas.append(dict(mes=M, esquema=nombre, antiguedad=antig,
                               baja2=int((clase == "BAJA+2").sum()),
                               enviados=int(env.sum()),
