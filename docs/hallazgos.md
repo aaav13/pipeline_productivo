@@ -21,7 +21,16 @@ que producen cada tabla están en `tools/` y se nombran en cada sección.
 >
 > **Qué hay que hacer:** rehacer las secciones 3, 4 y 5 puntuando solo meses de
 > 2019. Se pueden puntuar 201906 a 201910 con todo el entrenamiento adentro del
-> período permitido. Es la Fase 3 del plan.
+> período permitido. Es la Fase 3 del plan, **en curso**: el banco de pruebas
+> limpio es `tools/lab2019.py` y la sección 11 ya está hecha enteramente dentro
+> de 2019.
+>
+> **Un límite que no era obvio y conviene saber:** la etiqueta de 201911 necesita
+> 202001 y la de 201912 necesita 202002, porque BAJA+2 se deduce de la presencia
+> dos meses después. O sea que esos dos meses están contaminados **aunque el mes
+> sea de 2019**, y el parquet de features los trae etiquetados igual porque se
+> armó con el panel completo. El último mes con etiqueta legítima es **201910**.
+> `lab2019.verificar()` corta la corrida si un experimento los pide.
 >
 > Se deja escrito en vez de corregirlo en silencio porque el jueves nos pueden
 > preguntar de dónde salió cada número, y porque un resultado que no se puede
@@ -358,3 +367,88 @@ semilla**. Descontando los ~50 s de costo fijo, entran cómodamente **15 semilla
 demasiado conservadora.
 
 Falta sumar al presupuesto los pasos 02, 04 y 06, que todavía están vacíos.
+
+---
+
+## 11. Canaritos: cuántas de las 1.280 variables sirven de verdad (`tools/canaritos.py`, `tools/escalera_variables.py`)
+
+**Resultado negativo, y de los útiles: recortar variables cuesta plata.**
+
+El método es el clásico. Se agregan 60 columnas de ruido puro —los canaritos— y
+se entrena normal. El modelo les va a dar algo de importancia, porque con
+suficientes cortes cualquier columna sirve para memorizar. Esa importancia es la
+vara: una variable de verdad que no le gana al mejor canarito no está aportando
+señal, está aportando ruido con mejor nombre.
+
+Se corrió sobre las tres ventanas del walk-forward de 2019 y con tres semillas
+cada una, nueve corridas en total. Una variable se queda si le ganó al ruido en
+la mayoría. Una que gana en una sola corrida ganó por azar, que es exactamente
+lo que estamos filtrando.
+
+| le ganó al ruido en… | variables |
+|---|---|
+| las 9 corridas | 16 |
+| 6 a 8 corridas | 10 |
+| 1 a 5 corridas | 38 |
+| ninguna | **1.216** |
+
+Sobreviven **28 de 1.280**. Las más fuertes son las que uno esperaría:
+`mcaja_ahorro`, `ctrx_quarter` y su familia de ratios, `Visa_Finiciomora`,
+`Visa_mpagospesos`, `mtarjeta_visa_consumo`, `mcuenta_corriente`.
+
+### Pero el que decide es el dinero
+
+Que 1.216 variables pierdan contra el ruido **una por una** no significa que no
+aporten **juntas**. Es la diferencia entre importancia marginal y aporte
+colectivo, y la única forma de saberlo es medir plata. La escalera prueba
+quedarse con las N mejores del ranking, para varios N, sobre el walk-forward
+completo de 2019 (201906–201910, tres semillas):
+
+| variables | ganancia | % del techo del modelo | enviados | aciertos | seg/entrenamiento | vs. completo |
+|---|---|---|---|---|---|---|
+| 40 | 1.208.927.500 | 98,9% | 22.839 | 1.670 | 2,6 s | −5,14% |
+| 80 | 1.231.312.500 | 97,0% | 21.705 | 1.662 | 2,9 s | −3,38% |
+| 150 | 1.252.762.500 | 98,0% | 21.445 | 1.675 | 4,5 s | −1,70% |
+| 300 | 1.243.000.000 | 97,7% | 20.880 | 1.652 | 7,9 s | −2,47% |
+| 600 | 1.254.220.000 | 97,5% | 20.432 | 1.651 | 15,7 s | −1,59% |
+| **1.280** | **1.274.432.500** | **99,3%** | 20.457 | 1.670 | 27,8 s | — |
+
+**No hay codo.** Ningún escalón más barato queda dentro del 1% del completo, ni
+siquiera 600 variables. Recortar a 28 sale 10,7 veces más rápido y cuesta 4,9%
+de la ganancia; sobre esta escala son unos 62 millones en cinco meses. Así que
+**no se recorta**, y Optuna corre sobre las 1.280.
+
+La explicación más probable es que `feature_fraction = 0,5` ya hace el trabajo:
+cada árbol ve la mitad de las columnas, así que el modelo nunca depende de que
+una variable sea individualmente fuerte. Podar a mano lo que el muestreo de
+columnas ya regulariza es sacarle opciones al modelo sin darle nada a cambio.
+
+### Dos cosas que aparecieron de costado
+
+**El corte deducido acertó en los seis escalones.** La columna "% del techo del
+modelo" compara contra lo mejor que se podía sacar de ese mismo modelo eligiendo
+el `k` perfecto del mes. Está entre 97,0% y 99,3% **en todos los casos**, con
+modelos de 40 variables y de 1.280. O sea que el umbral del 2,5% no es un
+acierto de este modelo en particular: la regla de corte está bien aunque el
+modelo cambie bastante. Es la primera evidencia de esto que no viene de 2020.
+
+**Los modelos chicos mandan de más.** Con 40 variables se estimulan 22.839
+clientes contra 20.457 con 1.280, y se aciertan los mismos 1.670. Esos 2.382
+estímulos de diferencia son pérdida pura. Un modelo con menos información no se
+vuelve más conservador: se vuelve menos capaz de distinguir, y como el corte es
+por probabilidad, la probabilidad mal calibrada se paga mandando de más.
+
+### Cuidado al comparar con las secciones 3 a 5
+
+Acá aparecen dos techos distintos y hay que no mezclarlos:
+
+- **techo del modelo** — lo mejor que se podía sacar de *ese* modelo con el `k`
+  perfecto del mes. Es el que usan las secciones 3 a 5 y el comparable.
+- **techo perfecto** — un oráculo que manda a todos los BAJA+2 y a nadie más:
+  3.255.037.500 en estos cinco meses. Inalcanzable por definición; sirve de
+  escala absoluta, no de objetivo.
+
+Medido contra el techo perfecto, el mejor modelo de esta tabla saca 39,2%.
+Medido contra el techo del modelo, 99,3%. Son dos preguntas distintas: la
+primera es "¿qué tan bueno es el modelo?", la segunda es "¿cortamos donde
+había que cortar?".
