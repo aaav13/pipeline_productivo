@@ -74,6 +74,7 @@ def manda_topk(prob, k):
 
 
 def main():
+    lab.tomar_la_vm("los tres experimentos de 2019", "--forzar" in sys.argv)
     cols = lab.columnas()
     meses_datos = sorted({m for M in MESES_EVAL for m in lab.ventana_de(M)} |
                          {anterior(M) for M in MESES_EVAL} | set(MESES_EVAL))

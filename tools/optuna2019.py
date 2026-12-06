@@ -100,6 +100,7 @@ def main():
                     help="cuantos de los mejores se vuelven a medir caro")
     args = ap.parse_args()
 
+    lab.tomar_la_vm(f"optuna ({args.trials} trials)", "--forzar" in sys.argv)
     Path(lab.CACHE).mkdir(parents=True, exist_ok=True)
     cols = variables()
     lab.esquema(MESES_BUSQUEDA)          # verifica antes de gastar una hora

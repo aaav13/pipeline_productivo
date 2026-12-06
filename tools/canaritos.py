@@ -63,6 +63,7 @@ def una_corrida(df, meses_train, semilla, cols):
 
 
 def main():
+    lab.tomar_la_vm("canaritos", "--forzar" in sys.argv)
     SALIDA.mkdir(parents=True, exist_ok=True)
     cols = lab.columnas()
     print(f"{len(cols)} variables de modelo, {CANARITOS} canaritos, "

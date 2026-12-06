@@ -52,6 +52,7 @@ def costo_de_un_entrenamiento(cols):
 
 
 def main():
+    lab.tomar_la_vm("escalera de variables", "--forzar" in sys.argv)
     if not RANKING.exists():
         raise SystemExit(f"falta {RANKING}: corre antes tools/canaritos.py")
     tabla = pd.read_csv(RANKING)

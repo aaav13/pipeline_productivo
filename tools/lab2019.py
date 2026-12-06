@@ -64,6 +64,42 @@ PARAMS = dict(objective="binary", learning_rate=0.027, num_leaves=31,
 FUERA = ("clase_ternaria", "numero_de_cliente", "mes_idx", "foto_mes")
 
 
+# ------------------------------------------------------------------ el candado
+CANDADO = f"{CACHE}/EN_USO"
+
+
+def tomar_la_vm(nombre: str, forzar: bool = False):
+    """Un trabajo pesado a la vez. Somos tres y la VM es una sola.
+
+    Esto no es prolijidad: lo medimos. Con Optuna y los experimentos corriendo
+    juntos, la carga llego a 14,6 sobre 8 nucleos y UN entrenamiento paso de
+    28 s a 688 s. Veinticuatro veces mas lento, no dos: entre el doble de
+    hilos y la memoria, los dos procesos se arruinan mutuamente. Es mas rapido
+    correr uno y despues el otro.
+
+    Con --forzar se puede igual, por si el candado quedo viejo.
+    """
+    os.makedirs(CACHE, exist_ok=True)
+    if os.path.exists(CANDADO):
+        try:
+            pid, quien = open(CANDADO).read().split(None, 1)
+            os.kill(int(pid), 0)                      # ¿sigue vivo?
+            vivo = True
+        except (ValueError, ProcessLookupError, PermissionError, OSError):
+            vivo, quien = False, "?"
+        if vivo and not forzar:
+            raise SystemExit(
+                f"La VM esta ocupada con: {quien.strip()} (pid {pid}).\n"
+                f"Correr dos trabajos pesados a la vez los hace ~24 veces mas lentos\n"
+                f"a los dos. Espera a que termine, o pasa --forzar si el candado quedo viejo.")
+        if not vivo:
+            print(f"(habia un candado viejo de '{quien.strip()}', lo piso)", flush=True)
+    with open(CANDADO, "w") as f:
+        f.write(f"{os.getpid()} {nombre}")
+    import atexit
+    atexit.register(lambda: os.path.exists(CANDADO) and os.remove(CANDADO))
+
+
 # ------------------------------------------------------------------ calendario
 def menos(mes: int, k: int) -> int:
     i = (mes // 100) * 12 + (mes % 100) - 1 - k
