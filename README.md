@@ -134,6 +134,32 @@ y abrir <http://localhost:8900>. Esa terminal queda ocupada mientras dure el tú
 Subir por el navegador es **opcional**: los meses pesan ~80 MB y un `scp` a `input/`
 es más rápido. El tablero toma cualquier cosa que ya esté ahí.
 
+### Prendé la VM diez minutos antes
+
+Al arrancar, Ubuntu se pone solo a instalar las actualizaciones pendientes
+(`unattended-upgrades`, y hay más de 300). Eso **compite con el pipeline**, y se
+nota: el mismo mes 202006, con los mismos datos y el mismo código, tardó
+
+| cuándo | segundos |
+|---|---|
+| recién prendida la VM, con `apt` instalando | **448** |
+| con la máquina quieta | **202,9** |
+
+**2,2 veces más lento.** Sigue entrando en los 900 s de la cátedra, pero se come
+media hora de presupuesto en vez de un cuarto, y con tres meses encadenados eso es
+la diferencia entre ir cómodo e ir contando los segundos.
+
+No hay que desactivarlo: son actualizaciones de seguridad de una máquina que no es
+nuestra. Lo que hay que hacer es **prender la VM unos diez minutos antes** y, si hay
+apuro, chequear que esté quieta:
+
+```bash
+uptime && pgrep -a "unattended-upgr|dpkg|apt-get" || echo "limpio, se puede correr"
+```
+
+La corrida lenta y la rápida dieron un `churn_202006.csv` **idéntico byte a byte**:
+`apt` cuesta tiempo, no resultados.
+
 Si la máquina se apaga sola mientras tanto, **no es un error**: ver "Pendientes
 operativos" en [docs/hallazgos.md](docs/hallazgos.md). Se vuelve a prender con el primer
 comando y no se pierde nada.

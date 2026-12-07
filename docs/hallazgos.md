@@ -985,3 +985,44 @@ Si preguntan de dónde sale el factor 2: de que en 2019 el peor mes da 1,12× y 
 valores parecidos.
 
 25 verificaciones en `tests/test_campeon.py`.
+
+## 16. El reloj del jueves: la máquina recién prendida cuesta el doble
+
+Esto no salió de un experimento, salió de que un número no cerraba. Al probar el
+tablero volvimos a correr 202006 —el mismo mes, los mismos datos, el mismo código—
+y tardó **448 s**, cuando en el ensayo general (§14.1) había tardado 216 s. Un mes
+que de golpe tarda el doble es exactamente la clase de cosa que no hay que anotar
+como *"habrá sido la máquina"*.
+
+Mirando los procesos durante la corrida aparecieron `unattended-upgr` (3:04 de CPU
+acumulada, 32% en ese momento) y `dpkg` (36,6%). Ubuntu arranca solo a instalar las
+actualizaciones pendientes —más de 300— apenas se prende la VM, y la VM tiene 8
+núcleos que el pipeline quiere enteros.
+
+La confirmación se hizo como corresponde, esperando a que `apt` terminara y
+midiendo de nuevo el mismo mes:
+
+| corrida de 202006 | 03_fe | 05_score | total |
+|---|---|---|---|
+| ensayo general, máquina quieta | — | 179 s | **216 s** |
+| recién prendida, `apt` instalando | — | **406 s** | **448 s** |
+| otra vez quieta (carga 0,07) | 35,2 s | **165,3 s** | **202,9 s** |
+
+Todo el daño está en `05_score`, que es donde se entrenan los dos modelos: **2,5
+veces más lento**. Los otros seis pasos juntos suman 37,7 s y no se movieron. Tiene
+sentido: LightGBM es lo único que pide los 8 núcleos a la vez, así que es lo único
+que sufre cuando otro proceso se los está llevando.
+
+**2,2 veces.** Y las dos corridas produjeron un `churn_202006.csv` **idéntico byte
+a byte**, así que el costo es de reloj, no de resultado — lo cual, con 900 s de
+presupuesto, es el único costo que importa el jueves.
+
+**Qué hacemos con esto:** prender la VM diez minutos antes y chequear que esté
+quieta antes del primer mes (`pgrep -a "unattended-upgr|dpkg|apt-get"`). **No** se
+desactiva `unattended-upgrades`: son parches de seguridad de una máquina que es de
+la cátedra, no nuestra, y el problema se resuelve con diez minutos de paciencia.
+
+Vale la pena decirlo porque cambia cómo hay que leer la §14.1: los 379 s del primer
+mes, que ahí quedaron explicados como *"el primer mes paga el arranque"*, pueden
+tener también una parte de esto. El techo de 900 s nunca estuvo en riesgo, pero el
+margen real depende del estado de la máquina, no sólo del código.
