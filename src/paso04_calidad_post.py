@@ -73,7 +73,9 @@ def run(ctx: config.Contexto) -> None:
     top = variables_top(cols)
     if not top:
         log.info("Calidad post: todavia no hay modelo guardado, no se puede priorizar variables.")
-        ctx.alertas.append("Calidad post sin modelo de referencia: es la primera corrida.")
+        ctx.alertas.append("Este mes no se midió el drift (PSI): las variables a vigilar se eligen con el "
+                           "modelo de E2, que se entrena recién en esta primera corrida. Desde el mes "
+                           "siguiente se mide normalmente.")
         return
 
     anterior = config.mes_anterior(ctx.periodo)

@@ -94,6 +94,7 @@ def run(ctx: config.Contexto) -> None:
         ctx.alertas.append(f"'{c}': {n} valores no numéricos quedaron vacíos (ej: '{ej}').")
     if len(rotos) > 10:
         ctx.alertas.append(f"... y {len(rotos) - 10} columnas más con valores no numéricos.")
+    ctx.resumen["valores_no_numericos"] = int(sum(rotos.values()))
 
     seleccion = ", ".join(_q(c) if _es_clase(c) else f"TRY_CAST({_q(c)} AS {_tipo(c)}) AS {_q(c)}"
                           for c in cols)

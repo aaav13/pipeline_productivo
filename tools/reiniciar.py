@@ -10,7 +10,8 @@ Deshace, para el mes indicado:
   - datos/historia/<mes>.parquet
   - output/churn_<mes>.csv
   - el csv vuelve de backup/ a input/
-  - las filas de ese periodo en las tablas scores, ganancia, calidad y corridas
+  - las filas de ese periodo en scores, calidad, corridas, alertas, tiempos y entrada
+  - la ganancia que ESA corrida cerró, que es la de dos meses antes
 
 NO toca los meses sembrados como historia (201901-201912): esos no son
 corridas, son el pasado que la empresa ya tenia. Si no hay un csv en backup/
@@ -32,7 +33,12 @@ import duckdb
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src import config                                     # noqa: E402
 
-TABLAS = ("scores", "ganancia", "calidad", "corridas")
+# Qué periodo deja cada tabla al procesar el mes M. Casi todas guardan M, pero
+# paso06 guarda la ganancia de M-2 (el mes que recién se cierra). Borrar la de M
+# dejaba viva la de M-2, y al rehacer M la regla de campeón la veía ANTES de que
+# esa corrida la calculara.
+TABLAS = {"scores": 0, "ganancia": 2, "calidad": 0, "corridas": 0,
+          "alertas": 0, "tiempos": 0, "entrada": 0}
 
 
 def rango(txt: str) -> list:
@@ -102,16 +108,16 @@ def main() -> int:
     if tocados and config.DB.exists():
         con = duckdb.connect(str(config.DB))
         existentes = {r[0] for r in con.sql("SHOW TABLES").fetchall()}
-        lista = ", ".join(str(m) for m in tocados)
-        for t in TABLAS:
+        for t, atras in TABLAS.items():
             if t not in existentes:
                 continue
+            lista = ", ".join(str(config.menos(m, atras)) for m in tocados)
             n = con.sql(f"SELECT count(*) FROM {t} WHERE periodo IN ({lista})").fetchall()[0][0]
             if n:
-                print(f"  base: borrar {n} filas de {t}")
-                plan_base.append(t)
+                print(f"  base: borrar {n} filas de {t}" + (f" (periodos {lista})" if atras else ""))
+                plan_base.append((t, lista))
         if a.si:
-            for t in plan_base:
+            for t, lista in plan_base:
                 con.sql(f"DELETE FROM {t} WHERE periodo IN ({lista})")
         con.close()
 
