@@ -37,6 +37,69 @@ La primera vez en una máquina nueva:
 uv sync
 ```
 
+### Entrar a la VM y probarlo vos mismo
+
+**Esto lo tiene que haber hecho cada uno al menos una vez antes del jueves**, porque
+el tutor puede pedirle a cualquiera del grupo que arranque la corrida. No alcanza con
+que funcione: tiene que funcionar en manos de los tres.
+
+Prender la máquina (tarda ~1 minuto; si ya está prendida, no pasa nada):
+
+```bash
+gcloud compute instances start desktop-jr --zone northamerica-northeast2-b
+```
+
+Entrar, y pasar al usuario `ds`, que es el dueño del proyecto:
+
+```bash
+gcloud compute ssh desktop-jr --zone northamerica-northeast2-b
+```
+
+```bash
+sudo -u ds -i
+```
+
+El `-i` no es un detalle: abre un shell de **login**, que es el único que tiene `uv`
+en el PATH (`uv` vive en `/home/ds/.local/bin`). Sin `-i` el comando no se encuentra.
+
+Ya adentro, ir al proyecto y traer el código al día:
+
+```bash
+cd /home/ds/pipeline_productivo && git pull && uv sync
+```
+
+Como los seis meses de 2020 ya están consumidos, para ensayar hay que devolver uno.
+Primero mirar qué haría, **sin que haga nada**:
+
+```bash
+uv run tools/reiniciar.py 202006
+```
+
+Si lo que dice tiene sentido, hacerlo y correr el mes como el jueves:
+
+```bash
+uv run tools/reiniciar.py 202006 --si
+```
+
+```bash
+uv run run.py 202006
+```
+
+Tarda unos 3 minutos y el log va saliendo por pantalla. Rehacer un mes es seguro: las
+semillas son fijas y el sorteo del undersampling no depende del orden de las filas, así
+que sale **idéntico** a lo que ya estaba.
+
+Para ver el reporte, copiarlo a la compu propia y abrirlo con doble clic (esto se corre
+en **tu** terminal, no adentro de la VM):
+
+```bash
+gcloud compute scp desktop-jr:/home/ds/pipeline_productivo/dashboards/reporte.html ~/Desktop/ --zone northamerica-northeast2-b
+```
+
+Si la máquina se apaga sola mientras tanto, **no es un error**: ver "Pendientes
+operativos" en [docs/hallazgos.md](docs/hallazgos.md). Se vuelve a prender con el primer
+comando y no se pierde nada.
+
 ### Si algo sale mal
 
 Un paso puede cortar la corrida a propósito (`ErrorBloqueante`): el archivo
