@@ -147,19 +147,32 @@ def _cargar_o_entrenar_e2(feats, cols):
 
 # --------------------------------------------------------------- campeon-retador
 
-def _tasas_historicas(periodo: int) -> dict:
-    """Que fraccion de la cartera venia mandando cada estrategia, antes de este mes."""
+def _historia(periodo: int) -> dict:
+    """Como se venia portando cada estrategia antes de este mes.
+
+    Devuelve, por estrategia, la MEDIANA entre meses de:
+      tasa  que fraccion de la cartera mandaba
+      prob  que probabilidad media le ponia a la cartera
+
+    Las dos cosas y no una, porque hay una falla que la tasa no puede ver: una
+    estrategia de top-k fijo manda siempre la misma cantidad, asi que su tasa
+    es constante por construccion y la descalibracion solo se nota en la
+    probabilidad (docs/hallazgos.md §14.4). Mediana y no promedio para que un
+    mes roto no corra la referencia contra la que se mide el siguiente.
+    """
     if not config.DB.exists():
         return {}
     try:
         con = duckdb.connect(str(config.DB), read_only=True)
-        d = con.sql(f"SELECT estrategia, median(tasa) t FROM ("
-                    f"  SELECT estrategia, periodo, avg(enviar) tasa FROM scores "
-                    f"  WHERE periodo < {periodo} GROUP BY estrategia, periodo) GROUP BY estrategia").df()
+        d = con.sql(f"SELECT estrategia, median(tasa) tasa, median(prob) prob FROM ("
+                    f"  SELECT estrategia, periodo, avg(enviar) tasa, avg(probabilidad) prob "
+                    f"  FROM scores WHERE periodo < {periodo} "
+                    f"  GROUP BY estrategia, periodo) GROUP BY estrategia").df()
         con.close()
     except Exception:
         return {}
-    return dict(zip(d.estrategia, d.t))
+    return {r.estrategia: {"tasa": float(r.tasa), "prob": float(r.prob)}
+            for r in d.itertuples()}
 
 
 def _ganancias_cerradas() -> pd.DataFrame:
@@ -192,7 +205,7 @@ def _incumbente(periodo: int) -> str:
 
 
 def elegir_campeon(periodo: int, salidas: dict) -> tuple:
-    """Quien manda la recomendacion de este mes. Devuelve (estrategia, motivo, vetos).
+    """Quien manda la recomendacion de este mes. Devuelve (estrategia, motivo, vetos, avisos).
 
     El orden importa y es al reves de lo que uno haria:
 
@@ -200,6 +213,22 @@ def elegir_campeon(periodo: int, salidas: dict) -> tuple:
          ser campeon, gane lo que gane. Se descarta antes de comparar nada.
          La senal es inequivoca: medimos un modelo que paso de mandar 4.800
          clientes a mandar 39.386 (docs/hallazgos.md §4).
+
+         Se mira por dos lados, porque cada uno ve una falla que el otro no:
+
+           CUANTOS manda  -- tasa absoluta y contra su propia historia. Es el
+             sintoma de una estrategia que corta por umbral, como E1.
+           CON QUE PROBABILIDAD lo dice -- media absoluta y contra su propia
+             historia. Es el unico sintoma visible en una estrategia de top-k
+             congelado, como E2, que manda la misma cantidad todos los meses
+             por construccion y por eso NUNCA podria ser vetada por la tasa
+             (docs/hallazgos.md §14.4).
+
+         Y es asimetrico a proposito: la probabilidad que SUBE de mas veta, la
+         que BAJA de mas solo avisa. Mandar de mas cuesta plata; mandar de
+         menos deja plata sobre la mesa. Ademas en 202002 la tasa base de
+         verdad se cayo un 60% (§14.3), y ahi bajar la probabilidad es lo
+         correcto: vetarlo seria castigar al modelo por tener razon.
 
       2. Entre los sanos, quien gana por MARGEN. La diferencia de ganancia
          entre dos modelos en un mes es ruido: en 202001 fueron 1,2%. Con dos
@@ -209,51 +238,69 @@ def elegir_campeon(periodo: int, salidas: dict) -> tuple:
     O sea: la pregunta no es "quien gano mas el mes pasado" sino "en quien se
     puede confiar todavia".
     """
-    hist = _tasas_historicas(periodo)
-    sanos, vetos = [], {}
-    for est, (_, env) in salidas.items():
+    hist = _historia(periodo)
+    sanos, vetos, avisos = [], {}, {}
+    for est, (prob, env) in salidas.items():
         tasa = float(np.mean(env))
-        previa = hist.get(est)
+        pmed = float(np.mean(prob))
+        previa = hist.get(est, {})
+        t_previa, p_previa = previa.get("tasa"), previa.get("prob")
+
         if tasa > config.VETO_TASA_ABSOLUTA:
             vetos[est] = f"manda al {tasa:.1%} de la cartera (tope {config.VETO_TASA_ABSOLUTA:.0%})"
-        elif previa and tasa > config.VETO_FACTOR * previa:
-            vetos[est] = f"manda al {tasa:.1%}, {tasa/previa:.1f} veces lo que venia mandando ({previa:.1%})"
+        elif t_previa and tasa > config.VETO_FACTOR * t_previa:
+            vetos[est] = (f"manda al {tasa:.1%}, {tasa/t_previa:.1f} veces lo que venia "
+                          f"mandando ({t_previa:.1%})")
+        elif pmed > config.VETO_PROB_ABSOLUTA:
+            vetos[est] = (f"probabilidad media {pmed:.2%}, arriba del punto de equilibrio "
+                          f"({config.VETO_PROB_ABSOLUTA:.1%}): dice que conviene estimular "
+                          f"al cliente promedio")
+        elif p_previa and pmed > config.VETO_FACTOR * p_previa:
+            vetos[est] = (f"probabilidad media {pmed:.2%}, {pmed/p_previa:.1f} veces su propia "
+                          f"historia ({p_previa:.2%})")
         else:
             sanos.append(est)
+            # Mandar de menos no veta: avisa. Por que, en config.AVISO_PROB_BAJA.
+            if p_previa and pmed < config.AVISO_PROB_BAJA * p_previa:
+                veces = p_previa / max(pmed, 1e-12)
+                avisos[est] = (f"probabilidad media {pmed:.2%}, {veces:.1f} veces MENOS que su "
+                               f"historia ({p_previa:.2%}), y manda {int(env.sum())} clientes. "
+                               f"Puede ser un mes con menos bajas de verdad o el modelo "
+                               f"apagandose: se sabe cuando cierre {config.menos(periodo, -2)}")
 
     incumbente = _incumbente(periodo)
 
     if not sanos:
-        return incumbente, "TODAS las estrategias vetadas por calibracion; sigue el incumbente", vetos
+        return incumbente, "TODAS las estrategias vetadas por calibracion; sigue el incumbente", vetos, avisos
     if incumbente not in sanos:
         elegido = sorted(sanos)[0]
-        return elegido, f"el incumbente {incumbente} quedo vetado", vetos
+        return elegido, f"el incumbente {incumbente} quedo vetado", vetos, avisos
 
     g = _ganancias_cerradas()
     if g.empty or int(g.n.min()) < config.MESES_PARA_CAMBIAR_CAMPEON:
         cerrados = 0 if g.empty else int(g.n.min())
         plural = "mes cerrado" if cerrados == 1 else "meses cerrados"
         return incumbente, (f"solo {cerrados} {plural}, hacen falta "
-                            f"{config.MESES_PARA_CAMBIAR_CAMPEON} para dejar que los datos manden"), vetos
+                            f"{config.MESES_PARA_CAMBIAR_CAMPEON} para dejar que los datos manden"), vetos, avisos
 
     g = g[g.estrategia.isin(sanos)]
     if g.empty:
-        return incumbente, "ninguna estrategia sana tiene ganancia cerrada", vetos
+        return incumbente, "ninguna estrategia sana tiene ganancia cerrada", vetos, avisos
 
     mejor = g.sort_values("g", ascending=False).iloc[0]
     if mejor.estrategia == incumbente:
-        return incumbente, f"sigue siendo el mejor en {int(mejor.n)} meses cerrados", vetos
+        return incumbente, f"sigue siendo el mejor en {int(mejor.n)} meses cerrados", vetos, avisos
 
     base = g[g.estrategia == incumbente]
     if base.empty:
-        return str(mejor.estrategia), "el incumbente no tiene ganancia cerrada", vetos
+        return str(mejor.estrategia), "el incumbente no tiene ganancia cerrada", vetos, avisos
 
     ventaja = mejor.g / base.g.iloc[0] - 1
     if ventaja < config.MARGEN_CAMPEON:
         return incumbente, (f"{mejor.estrategia} gana por {ventaja:+.1%}, menos que el margen "
-                            f"de {config.MARGEN_CAMPEON:.0%}: empatar no destrona"), vetos
+                            f"de {config.MARGEN_CAMPEON:.0%}: empatar no destrona"), vetos, avisos
     return str(mejor.estrategia), (f"destrona a {incumbente} por {ventaja:+.1%} en "
-                                   f"{int(mejor.n)} meses cerrados"), vetos
+                                   f"{int(mejor.n)} meses cerrados"), vetos, avisos
 
 
 # --------------------------------------------------------------- paso
@@ -285,12 +332,15 @@ def run(ctx: config.Contexto) -> None:
     salidas[E2] = (p2, env2)
 
     # --- quien manda este mes
-    campeon, motivo, vetos = elegir_campeon(ctx.periodo, salidas)
+    campeon, motivo, vetos, avisos = elegir_campeon(ctx.periodo, salidas)
     ctx.campeon = campeon
     log.info("Campeon de %d: %s (%s)", ctx.periodo, campeon, motivo)
     for est, razon in vetos.items():
         ctx.alertas.append(f"Veto a '{est}': {razon}. No puede ser campeon este mes.")
         log.warning("Veto a %s: %s", est, razon)
+    for est, razon in avisos.items():
+        ctx.alertas.append(f"Ojo con '{est}': {razon}. Sigue habilitada.")
+        log.warning("Ojo con %s: %s", est, razon)
 
     # --- el archivo que usa marketing
     prob, env = salidas[campeon]
@@ -321,12 +371,8 @@ def run(ctx: config.Contexto) -> None:
     ctx.resumen["campeon"] = campeon
     ctx.resumen["motivo_campeon"] = motivo
     ctx.resumen["vetadas"] = ", ".join(vetos) if vetos else "—"
-
-    # Alarma barata que sale directo de lo medido: si de golpe manda muchisimos
-    # mas, las probabilidades se pudrieron y hay que mirar el modelo.
-    for nombre, (p, e) in salidas.items():
-        if e.sum() > 3 * max(1, len(e) * 0.04):
-            aviso = (f"{nombre} manda {int(e.sum())} de {len(e)} clientes: mucho mas de lo "
-                     f"esperable. Revisar calibracion (docs/hallazgos.md §4).")
-            log.warning(aviso)
-            ctx.alertas.append(aviso)
+    ctx.resumen["avisadas"] = ", ".join(avisos) if avisos else "—"
+    # Antes habia aca una alarma suelta que avisaba si una estrategia mandaba a
+    # mas del 12% de la cartera. Se saco porque es exactamente la misma
+    # condicion que el veto absoluto de elegir_campeon (VETO_TASA_ABSOLUTA), y
+    # reportaba el mismo problema dos veces con dos redacciones distintas.

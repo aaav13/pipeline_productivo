@@ -47,6 +47,24 @@ MESES_PARA_CAMBIAR_CAMPEON = 2    # meses cerrados antes de dejar que los datos 
 MARGEN_CAMPEON = 0.05             # el retador no destrona empatando: tiene que ganar por 5%
 VETO_TASA_ABSOLUTA = 0.12         # mandar a más del 12% de la cartera es señal de alarma
 VETO_FACTOR = 2.0                 # o el doble de lo que esa misma estrategia venía mandando
+                                  # (vale para los dos síntomas: cuántos manda y con qué
+                                  #  probabilidad media lo dice)
+
+# Se mira la tasa de envío Y la probabilidad media, porque hay una falla que la
+# tasa no puede ver: E2_estatico manda un top-k congelado, así que su tasa es la
+# misma todos los meses pase lo que pase, y su descalibración sólo aparece en la
+# probabilidad (hallazgos.md §14.4).
+VETO_PROB_ABSOLUTA = UMBRAL       # si la probabilidad MEDIA de la cartera pasa el punto de
+                                  # equilibrio, el modelo está diciendo que conviene estimular
+                                  # al cliente promedio. Eso no es un mes raro, es un modelo roto
+AVISO_PROB_BAJA = 0.5             # cae a menos de la mitad de su historia: AVISA, no veta.
+                                  # La asimetría es a propósito: mandar de más cuesta plata
+                                  # (27.500 por estímulo errado), mandar de menos sólo deja
+                                  # plata sobre la mesa. Y en 202002 la tasa base de verdad
+                                  # se cayó un 60% (§14.3): un modelo bien calibrado TIENE
+                                  # que bajar su probabilidad ahí, y vetarlo sería castigarlo
+                                  # por tener razón. Sin las etiquetas no se distinguen los
+                                  # dos casos, y las etiquetas llegan dos meses después
 
 
 class ErrorBloqueante(Exception):
