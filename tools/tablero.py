@@ -406,7 +406,19 @@ timerLog = setInterval(() => { if (corriendo) traerLog(); }, 1000);
 
 
 def main() -> int:
-    srv = ThreadingHTTPServer(("127.0.0.1", PUERTO), Mano)
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", PUERTO), Mano)
+    except OSError as e:
+        # Lo mas probable es que ya haya un tablero levantado. Un traceback de
+        # socketserver no se lo merece nadie a las nueve de la noche del jueves.
+        print(f"No se pudo abrir el puerto {PUERTO}: {e}")
+        print("Casi seguro ya hay un tablero corriendo. Para verlo:")
+        print(f"    curl -s localhost:{PUERTO}/estado | head -c 200")
+        print("Para bajarlo:")
+        print("    pkill -f tools/tablero.py")
+        print("Y si lo que hace falta es correr un mes, el tablero no es necesario:")
+        print("    uv run run.py <mes>")
+        return 1
     print(f"Tablero en http://127.0.0.1:{PUERTO}  (solo local; para verlo desde tu maquina,")
     print(f"abri un tunel:  gcloud compute ssh desktop-jr --zone northamerica-northeast2-b "
           f"-- -L {PUERTO}:localhost:{PUERTO})")

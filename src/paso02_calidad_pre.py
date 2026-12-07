@@ -6,6 +6,8 @@ el segundo 2 y no en el minuto 6.
 
 Que corta la corrida (ErrorBloqueante):
   - el archivo no tiene filas
+  - falta numero_de_cliente o foto_mes (sin eso no hay pipeline)
+  - el foto_mes de adentro no es el mes del nombre del archivo
   - faltan columnas que si estaban el mes pasado
   - hay numero_de_cliente repetido (no se puede recomendar dos veces al mismo)
   - viene una columna de clase (el input no puede traerla)
@@ -60,6 +62,25 @@ def run(ctx: config.Contexto) -> None:
         raise config.ErrorBloqueante(
             f"El input trae columnas de clase {clase}. La consigna dice que viene sin clase: "
             f"si entra, el modelo estaria mirando la respuesta.")
+
+    # Las dos columnas sin las cuales no hay pipeline. Se chequean ANTES que nada
+    # porque todo lo que sigue las usa por nombre: sin esto, un csv con el
+    # separador equivocado (que duckdb lee como UNA sola columna) salia por un
+    # AttributeError pelado en vez de decir que falta numero_de_cliente.
+    faltan_clave = [c for c in ("numero_de_cliente", "foto_mes") if c not in actual.columns]
+    if faltan_clave:
+        raise config.ErrorBloqueante(
+            f"Al archivo le faltan columnas que no son opcionales: {faltan_clave}. "
+            f"Trae {len(actual.columns)} columnas y la primera es '{actual.columns[0]}'. "
+            f"Si trae una sola, el csv no esta separado por comas.")
+
+    # El nombre del archivo y lo que el archivo dice ser tienen que coincidir.
+    # Si no, el FE arma el panel igual y recien falla 35 s despues, en paso03.
+    meses_adentro = sorted(int(m) for m in actual.foto_mes.dropna().unique())
+    if meses_adentro != [ctx.periodo]:
+        raise config.ErrorBloqueante(
+            f"El archivo se llama {ctx.periodo}.csv pero su columna foto_mes dice "
+            f"{meses_adentro[:5]}. Se procesa un mes por archivo, y tiene que ser el del nombre.")
 
     repetidos = int(actual.numero_de_cliente.duplicated().sum())
     chequeos.append({"periodo": ctx.periodo, "paso": "02_pre", "chequeo": "clientes_repetidos",
