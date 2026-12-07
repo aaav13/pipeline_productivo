@@ -347,60 +347,132 @@ PAGINA = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pipeline de churn</title>
 <style>
- :root { --tinta:#1a1a1a; --gris:#666; --linea:#e0e0e0; --ok:#1a7f37; --mal:#b3261e;
-         --aviso:#9a6700; --suave:#f7f7f8; }
- * { box-sizing:border-box }
- body { font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
-        color:var(--tinta); margin:0; padding:28px; max-width:1060px }
- h1 { font-size:21px; margin:0 0 4px }
- .sub { color:var(--gris); margin:0 0 20px; font-size:13px }
- .caja { border:1px solid var(--linea); border-radius:10px; padding:18px; margin-bottom:16px }
- .paso { display:flex; gap:14px; align-items:flex-start }
- .num { flex:0 0 26px; height:26px; border-radius:50%; background:var(--tinta); color:#fff;
-        font-size:13px; font-weight:600; display:flex; align-items:center; justify-content:center }
- .paso.dormido { opacity:.45 }
- .paso.dormido .num { background:#bbb }
- .cuerpo { flex:1; min-width:0 }
- .titulo { font-weight:600; margin-bottom:8px }
- .banda { border-radius:10px; padding:16px 18px; margin-bottom:18px; font-size:16px;
-          background:var(--suave); border:1px solid var(--linea) }
- .banda b { font-size:17px }
- .banda.activa { background:#f0f7ff; border-color:#b6d4fe }
- .banda.corriendo { background:#fff8e6; border-color:#ffe08a }
- .banda.lista { background:#eefaf0; border-color:#aadfb8 }
- .zona { border:2px dashed #c5c5c5; border-radius:10px; padding:26px; text-align:center;
-         color:var(--gris); cursor:pointer; transition:.15s }
- .zona:hover, .zona.encima { border-color:#7a7a7a; background:#fafafa; color:var(--tinta) }
- button { font:inherit; padding:10px 20px; border-radius:7px; border:1px solid var(--linea);
-          background:#fff; cursor:pointer }
- button.primario { background:var(--tinta); color:#fff; border-color:var(--tinta); font-weight:600 }
- button:disabled { opacity:.4; cursor:not-allowed }
- table { border-collapse:collapse; width:100%; font-size:13px }
- th,td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--linea); vertical-align:top }
- th { color:var(--gris); font-weight:600; white-space:nowrap }
- td.num2, th.num2 { text-align:right; font-variant-numeric:tabular-nums }
- tr.campeona td { background:#fbfbfc }
- pre { background:#1a1a1a; color:#e8e8e8; padding:14px; border-radius:8px; overflow:auto;
-       max-height:380px; font-size:12.5px; line-height:1.45; white-space:pre-wrap; margin:0 }
- .pildora { display:inline-block; padding:2px 9px; border-radius:20px; font-size:12px; background:#f0f0f0 }
- .ok{color:var(--ok)} .mal{color:var(--mal)} .aviso{color:var(--aviso)}
- .falta { color:#aaa; cursor:help; border-bottom:1px dotted #ccc }
- .barra { height:5px; background:#eee; border-radius:3px; overflow:hidden; margin-top:12px; display:none }
- .barra i { display:block; height:100%; background:var(--tinta); width:0; transition:width .2s }
- .fila { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
- a { color:#0a58ca }
- .nota { font-size:12.5px; color:var(--gris); margin-top:8px }
- .porque { font-size:12px; color:var(--gris); margin-top:2px; max-width:420px }
- .mando { font-size:11px; background:var(--tinta); color:#fff; border-radius:4px;
-          padding:1px 6px; margin-left:6px; vertical-align:1px }
-</style></head><body>
+/* Paleta validada con scripts/validate_palette.js del skill dataviz:
+   claro  (#257de0,#f47230) sobre #ffffff -- todo PASS, con WARN de contraste
+          en el naranja (2.88:1). El relief son las etiquetas de valor sobre
+          cada columna y la tabla de abajo, que estan las dos.
+   oscuro (#338ced,#e76624) sobre #191919 -- todo PASS.
+   Los slots van en orden fijo y atados al modelo, no al puesto: E1 siempre
+   azul, E2 siempre naranja, aunque cambie quien gana. */
+:root {
+  color-scheme: light;
+  --plano:#f9f9f9; --sup:#ffffff;
+  --tinta:#191919; --tinta2:#666666;
+  --linea:rgba(11,11,11,.10); --grilla:#e7e7e7; --eje:#c2c2c2;
+  --s1:#257de0; --s2:#f47230;
+  --bien:#0aac23; --aviso:#fbb315; --grave:#f18a59; --critico:#dc3c3d;
+  --subeBien:#006c10;
+  --sombra:0 1px 2px rgba(11,11,11,.04), 0 1px 1px rgba(11,11,11,.03);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --plano:#0b0b0b; --sup:#191919;
+    --tinta:#efefef; --tinta2:#9c9c9c;
+    --linea:rgba(255,255,255,.10); --grilla:#303030; --eje:#474747;
+    --s1:#338ced; --s2:#e76624;
+    --subeBien:#53c556;
+    --sombra:none;
+  }
+}
+* { box-sizing:border-box }
+body { font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;
+       color:var(--tinta); background:var(--plano); margin:0; padding:32px 28px 60px }
+.ancho { max-width:1080px; margin:0 auto }
+h1 { font-size:22px; letter-spacing:-.01em; margin:0 0 4px }
+.sub { color:var(--tinta2); margin:0 0 22px; font-size:13px }
+code { font-size:.92em; background:rgba(128,128,128,.12); padding:1px 5px; border-radius:4px }
+
+.caja { background:var(--sup); border:1px solid var(--linea); border-radius:12px;
+        padding:20px; margin-bottom:16px; box-shadow:var(--sombra) }
+.caja h2 { font-size:15px; margin:0 0 2px }
+
+/* --- banda de estado: el color SIGNIFICA estado, por eso usa los tokens de
+       status y nunca los de serie, y siempre viene con texto. --- */
+.banda { display:flex; gap:12px; align-items:flex-start; border-radius:12px;
+         padding:16px 18px; margin-bottom:20px; background:var(--sup);
+         border:1px solid var(--linea); box-shadow:var(--sombra); font-size:15px }
+.banda .punto { flex:0 0 10px; height:10px; border-radius:50%; margin-top:7px; background:var(--tinta2) }
+.banda.lista .punto { background:var(--bien) }
+.banda.corriendo .punto { background:var(--aviso) }
+.banda.rota .punto { background:var(--critico) }
+.banda.lista { border-color:color-mix(in srgb, var(--bien) 35%, var(--linea)) }
+.banda.corriendo { border-color:color-mix(in srgb, var(--aviso) 45%, var(--linea)) }
+.banda.rota { border-color:color-mix(in srgb, var(--critico) 35%, var(--linea)) }
+
+/* --- fila de KPI: numeros sueltos, figuras proporcionales --- */
+.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(168px,1fr)); gap:14px; margin-bottom:16px }
+.kpi { background:var(--sup); border:1px solid var(--linea); border-radius:12px;
+       padding:16px 18px; box-shadow:var(--sombra) }
+.kpi .et { font-size:12.5px; color:var(--tinta2); margin-bottom:6px }
+.kpi .val { font-size:27px; font-weight:600; letter-spacing:-.02em; line-height:1.15 }
+.kpi .pie { font-size:12px; color:var(--tinta2); margin-top:4px }
+
+/* --- pasos --- */
+.paso { display:flex; gap:14px; align-items:flex-start }
+.num { flex:0 0 26px; height:26px; border-radius:50%; background:var(--tinta); color:var(--sup);
+       font-size:13px; font-weight:600; display:flex; align-items:center; justify-content:center }
+.paso.dormido { opacity:.4 }
+.paso.dormido .num { background:var(--tinta2) }
+.cuerpo { flex:1; min-width:0 }
+.titulo { font-weight:600; margin-bottom:10px }
+
+.zona { border:1.5px dashed var(--eje); border-radius:10px; padding:28px; text-align:center;
+        color:var(--tinta2); cursor:pointer; transition:.15s }
+.zona:hover, .zona.encima { border-color:var(--s1); background:color-mix(in srgb,var(--s1) 5%,transparent);
+                            color:var(--tinta) }
+button { font:inherit; padding:10px 20px; border-radius:8px; border:1px solid var(--linea);
+         background:var(--sup); color:var(--tinta); cursor:pointer }
+button.primario { background:var(--tinta); color:var(--sup); border-color:var(--tinta); font-weight:600 }
+button:disabled { opacity:.4; cursor:not-allowed }
+
+/* --- tablas --- */
+.scroll { overflow-x:auto; margin:0 -2px; padding:0 2px }
+table { border-collapse:collapse; width:100%; font-size:13px }
+th,td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--grilla); vertical-align:top }
+th { color:var(--tinta2); font-weight:600; white-space:nowrap; font-size:12px;
+     text-transform:uppercase; letter-spacing:.03em }
+tbody tr:last-child td { border-bottom:none }
+td.n, th.n { text-align:right; font-variant-numeric:tabular-nums }
+.swatch { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:7px; vertical-align:0 }
+td.modelo, span.modelo { white-space:nowrap }
+.mando { font-size:10.5px; background:var(--tinta); color:var(--sup); border-radius:4px;
+         padding:1px 6px; margin-left:7px; vertical-align:1px; letter-spacing:.02em }
+.falta { color:var(--eje); cursor:help; border-bottom:1px dotted var(--eje) }
+.porque { font-size:12px; color:var(--tinta2); margin-top:3px; max-width:430px }
+
+/* --- grafico --- */
+.leyenda { display:flex; gap:18px; font-size:12.5px; color:var(--tinta2); margin:2px 0 14px }
+svg.graf { width:100%; height:auto; display:block; overflow:visible }
+svg.graf .gr { stroke:var(--grilla); stroke-width:1 }
+svg.graf .ejex { stroke:var(--eje); stroke-width:1 }
+svg.graf text { fill:var(--tinta2); font:11.5px system-ui,-apple-system,sans-serif }
+svg.graf text.valor { fill:var(--tinta); font-size:11px; font-weight:600 }
+svg.graf text.mes { fill:var(--tinta); font-size:12px; font-weight:600 }
+svg.graf .golpe { fill:transparent; cursor:default }
+svg.graf .golpe:hover { fill:rgba(128,128,128,.08) }
+svg.graf path.col { transition:opacity .12s }
+
+pre { background:#111; color:#e8e8e8; padding:15px; border-radius:10px; overflow:auto;
+      max-height:380px; font-size:12.5px; line-height:1.45; white-space:pre-wrap; margin:0 }
+.pildora { display:inline-block; padding:3px 10px; border-radius:20px; font-size:12px;
+           background:rgba(128,128,128,.14); font-variant-numeric:tabular-nums }
+.barra { height:5px; background:var(--grilla); border-radius:3px; overflow:hidden; margin-top:12px; display:none }
+.barra i { display:block; height:100%; background:var(--s1); width:0; transition:width .2s }
+.fila { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
+.nota { font-size:12.5px; color:var(--tinta2); margin-top:8px }
+.ok{color:var(--subeBien)} .mal{color:var(--critico)} .aviso{color:var(--grave)}
+a { color:var(--s1) }
+</style></head><body><div class="ancho">
 
 <h1>Pipeline de churn</h1>
 <p class="sub">Entra el csv de un mes, sale la lista de clientes a estimular.
 Hace lo mismo que <code>cp &lt;mes&gt;.csv input/ &amp;&amp; uv run run.py &lt;mes&gt;</code>:
 si esto falla, se corre a mano y no se pierde nada.</p>
 
-<div class="banda" id="banda">Cargando…</div>
+<div class="banda" id="banda"><span class="punto"></span><span id="bandaTxt">Cargando…</span></div>
+
+<div class="kpis" id="kpis"></div>
 
 <div class="caja">
   <div class="paso" id="paso1">
@@ -433,114 +505,202 @@ si esto falla, se corre a mano y no se pierde nada.</p>
 </div>
 
 <div class="caja" id="cajaLog" style="display:none">
-  <div class="fila" style="justify-content:space-between; margin-bottom:10px">
-    <b>Log de la corrida</b><span id="reloj" class="pildora">0 s</span>
+  <div class="fila" style="justify-content:space-between; margin-bottom:12px">
+    <h2>Log de la corrida</h2><span id="reloj" class="pildora">0 s</span>
   </div>
   <pre id="log"></pre>
 </div>
 
-<div class="caja">
-  <div class="fila" style="justify-content:space-between; margin-bottom:4px">
-    <b>Lo que el pipeline decidió cada mes</b>
-    <span><a href="/reporte" target="_blank">Ver el reporte completo</a>
-      <span class="nota" id="reporteAl" style="margin-top:0"></span></span>
-  </div>
-  <div class="nota" style="margin-bottom:10px">La ganancia esperada es la que el modelo
-    cree que va a hacer, con sus propias probabilidades. No es plata contada.</div>
-  <table><thead><tr>
-    <th>mes</th><th>modelo que mandó</th>
-    <th class="num2">a estimular</th><th class="num2">ganancia esperada</th>
-    <th class="num2">seg</th><th class="num2">alertas</th><th>salida</th>
-  </tr></thead><tbody id="tabla"></tbody></table>
+<div class="caja" id="cajaGraf" style="display:none">
+  <h2>Ganancia real, mes a mes</h2>
+  <div class="nota" style="margin-top:2px">Plata contada, no estimada: sólo los meses
+    que ya se pudieron verificar. Se mide la estrategia que mandó y también la que no,
+    porque de esa comparación vive la regla campeón–retador.</div>
+  <div class="leyenda" id="leyenda"></div>
+  <div id="graf"></div>
 </div>
 
 <div class="caja">
-  <b>Lo que pasó de verdad</b>
-  <div class="nota" style="margin-bottom:10px">Un mes recién se puede corregir dos meses
-    después, cuando se sabe quién se fue. Por eso los últimos dos no están acá todavía.
-    Se evalúan <b>todos</b> los modelos, no sólo el que mandó: así se sabe si el otro
-    hubiera ganado más.</div>
-  <table><thead><tr>
+  <div class="fila" style="justify-content:space-between; margin-bottom:4px">
+    <h2>Lo que el pipeline decidió cada mes</h2>
+    <span style="font-size:13px"><a href="/reporte" target="_blank">Ver el reporte completo</a>
+      <span class="nota" id="reporteAl" style="margin-top:0"></span></span>
+  </div>
+  <div class="nota" style="margin-bottom:12px">La ganancia esperada es la que el modelo
+    cree que va a hacer, con sus propias probabilidades. No es plata contada.</div>
+  <div class="scroll"><table><thead><tr>
+    <th>mes</th><th>modelo que mandó</th>
+    <th class="n">a estimular</th><th class="n">ganancia esperada</th>
+    <th class="n">seg</th><th class="n">alertas</th><th>salida</th>
+  </tr></thead><tbody id="tabla"></tbody></table></div>
+</div>
+
+<div class="caja">
+  <h2>Lo que pasó de verdad</h2>
+  <div class="nota" style="margin-bottom:12px">Un mes recién se puede corregir dos meses
+    después, cuando se sabe quién se fue. Por eso los últimos dos no están acá todavía.</div>
+  <div class="scroll"><table><thead><tr>
     <th>mes</th><th>modelo</th>
-    <th class="num2">BAJA+2 reales</th><th class="num2">estimulados</th>
-    <th class="num2">aciertos</th><th class="num2">ganancia real</th>
-    <th class="num2">AUC</th><th class="num2">% del techo</th>
-  </tr></thead><tbody id="tablaModelos"></tbody></table>
+    <th class="n">BAJA+2 reales</th><th class="n">estimulados</th>
+    <th class="n">aciertos</th><th class="n">ganancia real</th>
+    <th class="n">AUC</th><th class="n">% del techo</th>
+  </tr></thead><tbody id="tablaModelos"></tbody></table></div>
   <div class="nota"><b>AUC</b> mide sólo el orden: si pone adelante a los que se van.
     <b>% del techo</b> mide el corte: cuánto de lo que ese mismo orden permitía se
     llegó a cobrar. Un modelo puede ordenar bien y perder plata por cortar mal.</div>
 </div>
 
+</div>
 <script>
 const $ = s => document.querySelector(s);
 let corriendo = null, desde = 0, t0 = null;
 
-const plata = v => v == null ? null
-  : '$ ' + (v / 1e6).toFixed(1).replace('.', ',') + ' M';
-const miles = v => v == null ? null : v.toLocaleString('es-AR');
-const falta = por => '<span class="falta" title="' + por + '">falta</span>';
 // El navegador se come cualquier cosa entre < y > si entra por innerHTML. Los
-// mensajes del server hablan de <yyyymm>.csv, asi que sin esto el usuario leia
+// mensajes del server hablan de <yyyymm>.csv, asi que sin esto se leia
 // "El archivo tiene que llamarse .csv", que no quiere decir nada.
 const texto = s => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const oNo = (v, por) => v == null ? falta(por) : v;
+const plata = v => v == null ? null : '$ ' + (v / 1e6).toFixed(1).replace('.', ',') + ' M';
+const miles = v => v == null ? null : v.toLocaleString('es-AR');
+const oNo = (v, por) => v == null
+  ? '<span class="falta" title="' + texto(por) + '">falta</span>' : v;
+
+// El color sigue al modelo, nunca al puesto: si el mes que viene gana el otro,
+// cada uno conserva su color. Por eso el indice sale del nombre ordenado.
+let orden = [];
+const color = e => 'var(--s' + (orden.indexOf(e) + 1) + ')';
 
 function banda(e) {
-  const b = $('#banda');
+  const b = $('#banda'), t = $('#bandaTxt');
   if (e.corriendo) {
     b.className = 'banda corriendo';
-    b.innerHTML = 'Procesando <b>' + e.corriendo + '</b>. Tarda unos 3 minutos; '
+    t.innerHTML = 'Procesando <b>' + texto(e.corriendo) + '</b>. Tarda unos 3 minutos; '
                 + 'el log de abajo se actualiza solo.';
   } else if (e.enEspera.length) {
     b.className = 'banda lista';
-    b.innerHTML = '<b>' + e.enEspera[0] + '</b> está listo para procesar. '
+    t.innerHTML = '<b>' + texto(e.enEspera[0]) + '</b> está listo para procesar. '
                 + 'Apretá el botón del paso 2.';
   } else if (e.ultima && e.ultima.codigo === 0) {
-    b.className = 'banda activa';
-    b.innerHTML = '<b>' + e.ultima.mes + '</b> terminó bien en ' + e.ultima.segundos + ' s. '
-                + 'Ya podés subir el mes siguiente.';
+    b.className = 'banda lista';
+    t.innerHTML = '<b>' + texto(e.ultima.mes) + '</b> terminó bien en '
+                + e.ultima.segundos + ' s. Ya podés subir el mes siguiente.';
   } else if (e.ultima) {
-    b.className = 'banda';
-    b.innerHTML = '<b class="mal">' + e.ultima.mes + ' cortó con código '
-                + e.ultima.codigo + '.</b> El csv sigue en input/ y el log dice qué pasó.';
+    b.className = 'banda rota';
+    t.innerHTML = '<b>' + texto(e.ultima.mes) + ' cortó con código ' + e.ultima.codigo
+                + '.</b> El csv sigue en input/ y el log dice qué pasó.';
   } else {
     b.className = 'banda';
-    b.innerHTML = 'No hay nada pendiente. Arrastrá el csv del mes en el paso 1.';
+    t.textContent = 'No hay nada pendiente. Arrastrá el csv del mes en el paso 1.';
   }
   $('#paso1').className = 'paso' + (e.corriendo ? ' dormido' : '');
   $('#paso2').className = 'paso' + (e.enEspera.length || e.corriendo ? '' : ' dormido');
 }
 
+// Cuatro numeros sueltos valen mas que un grafico de cuatro barras.
+function kpis(e) {
+  const u = e.corridas[e.corridas.length - 1];
+  const cerrados = (e.modelos || []).filter(m => m.auc != null);
+  const ult = cerrados.length ? cerrados[cerrados.length - 1] : null;
+  const mando = (e.modelos || []).filter(m => m.mando && m.auc != null).pop();
+  const t = [
+    ['Último mes procesado', u ? u.mes : '—', u ? u.campeon : 'todavía ninguno'],
+    ['Clientes a estimular', u && u.aEstimular != null ? miles(u.aEstimular) : '—',
+     u ? 'en ' + u.mes : ''],
+    ['Ganancia esperada', u && u.gananciaEsperada != null ? plata(u.gananciaEsperada) : '—',
+     'lo que el modelo cree'],
+    ['AUC del último cerrado', mando ? mando.auc.toFixed(4) : '—',
+     mando ? mando.estrategia + ' en ' + mando.mes : 'ningún mes cerrado'],
+  ];
+  $('#kpis').innerHTML = t.map(([et, val, pie]) =>
+    `<div class="kpi"><div class="et">${et}</div><div class="val">${val}</div>
+     <div class="pie">${texto(pie)}</div></div>`).join('');
+}
+
+// Columnas agrupadas: un grupo por mes, una columna por estrategia. Mismo eje
+// para las dos porque son la misma unidad; nunca dos escalas en un grafico.
+function grafico(modelos) {
+  const cerr = modelos.filter(m => m.ganancia != null);
+  if (!cerr.length) { $('#cajaGraf').style.display = 'none'; return; }
+  $('#cajaGraf').style.display = '';
+
+  const meses = [...new Set(cerr.map(m => m.mes))].sort();
+  const W = 760, H = 250, mL = 52, mR = 12, mT = 24, mB = 38;
+  const pw = W - mL - mR, ph = H - mT - mB;
+  const max = Math.max(...cerr.map(m => m.ganancia)) / 1e6;
+  const paso = max > 200 ? 50 : max > 80 ? 25 : 10;
+  const tope = Math.max(paso, Math.ceil(max / paso) * paso);
+  const y = v => mT + ph - (v / tope) * ph;
+  const gw = pw / meses.length;
+  const bw = Math.max(6, Math.min(24, (gw - 28) / orden.length - 2));
+
+  let s = '';
+  for (let v = 0; v <= tope; v += paso) {
+    s += `<line class="gr" x1="${mL}" y1="${y(v)}" x2="${W - mR}" y2="${y(v)}"/>`
+       + `<text x="${mL - 9}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  }
+  s += `<text x="${mL - 9}" y="${mT - 10}" text-anchor="end">$ M</text>`;
+
+  meses.forEach((mes, i) => {
+    const cx = mL + gw * i + gw / 2;
+    const fil = orden.map(e => cr(cerr, mes, e)).filter(Boolean);
+    const ancho = fil.length * bw + (fil.length - 1) * 2;    // 2px de aire entre columnas
+    let x = cx - ancho / 2;
+    const dice = fil.map(f => f.estrategia + ': ' + plata(f.ganancia)
+                          + (f.auc == null ? '' : ' · AUC ' + f.auc.toFixed(4))).join('\n');
+    s += `<rect class="golpe" x="${mL + gw * i}" y="${mT}" width="${gw}" height="${ph}" rx="6">`
+       + `<title>${texto(mes + '\n' + dice)}</title></rect>`;
+    fil.forEach(f => {
+      const v = f.ganancia / 1e6, yy = y(v), h = mT + ph - yy, r = Math.min(4, bw / 2, h);
+      s += `<path class="col" fill="${color(f.estrategia)}" d="M${x} ${yy + h} V${yy + r}`
+         + ` a${r} ${r} 0 0 1 ${r} -${r} h${bw - 2 * r} a${r} ${r} 0 0 1 ${r} ${r}`
+         + ` V${yy + h} Z"/>`
+         + `<text class="valor" x="${x + bw / 2}" y="${yy - 6}" text-anchor="middle">`
+         + `${v.toFixed(0)}</text>`;
+      x += bw + 2;
+    });
+    s += `<text class="mes" x="${cx}" y="${mT + ph + 22}" text-anchor="middle">${mes}</text>`;
+  });
+  s += `<line class="ejex" x1="${mL}" y1="${mT + ph}" x2="${W - mR}" y2="${mT + ph}"/>`;
+
+  $('#graf').innerHTML = `<svg class="graf" viewBox="0 0 ${W} ${H}" role="img"
+     aria-label="Ganancia real por mes y estrategia">${s}</svg>`;
+  $('#leyenda').innerHTML = orden.map(e =>
+    `<span><span class="swatch" style="background:${color(e)}"></span>${texto(e)}</span>`).join('');
+}
+const cr = (xs, mes, est) => xs.find(m => m.mes === mes && m.estrategia === est);
+
 async function traerEstado() {
   const e = await (await fetch('/estado')).json();
+  orden = [...new Set((e.modelos || []).concat(e.corridas.map(c => ({estrategia: c.campeon})))
+            .map(m => m.estrategia).filter(Boolean))].sort();
   $('#presupuesto').textContent = Math.round(e.presupuesto / 60);
   $('#correr').disabled = !e.enEspera.length || !!e.corriendo;
   $('#correr').textContent = e.enEspera.length ? 'Procesar ' + e.enEspera[0] : 'Procesar';
   $('#reporteAl').textContent = e.reporteAl ? '(actualizado ' + e.reporteAl + ')' : '';
-  banda(e);
+  banda(e); kpis(e); grafico(e.modelos || []);
 
   $('#tabla').innerHTML = e.corridas.map(c => `<tr>
      <td><b>${c.mes}</b></td>
-     <td>${texto(c.campeon)}<div class="porque">${texto(c.motivo)}</div></td>
-     <td class="num2">${oNo(miles(c.aEstimular), 'no quedan scores de ese mes en la base')}</td>
-     <td class="num2">${oNo(plata(c.gananciaEsperada), 'no quedan scores de ese mes en la base')}</td>
-     <td class="num2">${c.segundos}</td>
-     <td class="num2">${c.alertas ? '<span class="aviso">' + c.alertas + '</span>' : '0'}</td>
+     <td><span class="modelo"><span class="swatch" style="background:${color(c.campeon)}"></span>${texto(c.campeon)}</span>
+         <div class="porque">${texto(c.motivo)}</div></td>
+     <td class="n">${oNo(miles(c.aEstimular), 'no quedan scores de ese mes en la base')}</td>
+     <td class="n">${oNo(plata(c.gananciaEsperada), 'no quedan scores de ese mes en la base')}</td>
+     <td class="n">${c.segundos}</td>
+     <td class="n">${c.alertas ? '<span class="aviso">' + c.alertas + '</span>' : '0'}</td>
      <td><a href="/salida?mes=${c.mes}">csv</a></td></tr>`).join('')
      || '<tr><td colspan="7" class="nota">Todavía no se procesó ningún mes.</td></tr>';
 
   const sinCerrar = 'todavía no se puede saber: hace falta que entren dos meses más';
-  $('#tablaModelos').innerHTML = (e.modelos || []).map(m => `<tr class="${m.mando ? 'campeona' : ''}">
+  $('#tablaModelos').innerHTML = (e.modelos || []).map(m => `<tr>
      <td><b>${m.mes}</b></td>
-     <td>${m.estrategia}${m.mando ? '<span class="mando">mandó</span>' : ''}</td>
-     <td class="num2">${miles(m.baja2)}</td>
-     <td class="num2">${miles(m.enviados)}</td>
-     <td class="num2">${miles(m.aciertos)}</td>
-     <td class="num2">${oNo(plata(m.ganancia), sinCerrar)}</td>
-     <td class="num2">${oNo(m.auc == null ? null : m.auc.toFixed(4),
-                            'se cerró antes de que el pipeline calculara AUC: tools/backfill_auc.py --si')}</td>
-     <td class="num2">${oNo(m.pctTecho == null ? null : m.pctTecho + '%', sinCerrar)}</td>
+     <td class="modelo"><span class="swatch" style="background:${color(m.estrategia)}"></span>${texto(m.estrategia)}${m.mando ? '<span class="mando">mandó</span>' : ''}</td>
+     <td class="n">${miles(m.baja2)}</td>
+     <td class="n">${miles(m.enviados)}</td>
+     <td class="n">${miles(m.aciertos)}</td>
+     <td class="n">${oNo(plata(m.ganancia), sinCerrar)}</td>
+     <td class="n">${oNo(m.auc == null ? null : m.auc.toFixed(4),
+                         'se cerró antes de que el pipeline calculara AUC: tools/backfill_auc.py --si')}</td>
+     <td class="n">${oNo(m.pctTecho == null ? null : m.pctTecho + '%', sinCerrar)}</td>
      </tr>`).join('')
      || '<tr><td colspan="8" class="nota">Ningún mes se cerró todavía. '
       + 'Hacen falta tres meses seguidos para poder verificar el primero.</td></tr>';
@@ -548,7 +708,7 @@ async function traerEstado() {
   if (e.corriendo) {
     if (!corriendo) { corriendo = e.corriendo; t0 = Date.now(); desde = 0;
                       $('#log').textContent = ''; $('#cajaLog').style.display = 'block'; }
-    $('#estadoCorrida').innerHTML = 'Procesando <b>' + e.corriendo + '</b>…';
+    $('#estadoCorrida').innerHTML = 'Procesando <b>' + texto(e.corriendo) + '</b>…';
   } else if (corriendo) {
     corriendo = null;
     await traerLog();
@@ -590,7 +750,7 @@ function subir(f) {
     $('#barra').style.display = 'none'; $('#progreso').style.width = '0';
     let r = {}; try { r = JSON.parse(x.responseText); } catch (e) {}
     $('#msgSubida').innerHTML = x.status === 200
-      ? '<span class="ok">Quedó en input/' + r.mes + '.csv. Pasá al paso 2.</span>'
+      ? '<span class="ok">Quedó en input/' + texto(r.mes) + '.csv. Pasá al paso 2.</span>'
       : '<span class="mal">' + texto(r.error || 'no se pudo subir') + '</span>';
     traerEstado();
   };
