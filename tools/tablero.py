@@ -628,7 +628,7 @@ function grafico(modelos) {
   const pw = W - mL - mR, ph = H - mT - mB;
   const max = Math.max(...cerr.map(m => m.ganancia)) / 1e6;
   const paso = max > 200 ? 50 : max > 80 ? 25 : 10;
-  const tope = Math.max(paso, Math.ceil(max / paso) * paso);
+  const tope = Math.max(paso, Math.ceil(max * 1.08 / paso) * paso);
   const y = v => mT + ph - (v / tope) * ph;
   const gw = pw / meses.length;
   const bw = Math.max(6, Math.min(24, (gw - 28) / orden.length - 2));
@@ -649,13 +649,16 @@ function grafico(modelos) {
                           + (f.auc == null ? '' : ' · AUC ' + f.auc.toFixed(4))).join('\n');
     s += `<rect class="golpe" x="${mL + gw * i}" y="${mT}" width="${gw}" height="${ph}" rx="6">`
        + `<title>${texto(mes + '\n' + dice)}</title></rect>`;
+    const mejor = Math.max(...fil.map(f => f.ganancia));
     fil.forEach(f => {
       const v = f.ganancia / 1e6, yy = y(v), h = mT + ph - yy, r = Math.min(4, bw / 2, h);
       s += `<path class="col" fill="${color(f.estrategia)}" d="M${x} ${yy + h} V${yy + r}`
          + ` a${r} ${r} 0 0 1 ${r} -${r} h${bw - 2 * r} a${r} ${r} 0 0 1 ${r} ${r}`
-         + ` V${yy + h} Z"/>`
-         + `<text class="valor" x="${x + bw / 2}" y="${yy - 6}" text-anchor="middle">`
-         + `${v.toFixed(0)}</text>`;
+         + ` V${yy + h} Z"/>`;
+      if (f.ganancia === mejor) {
+        s += `<text class="valor" x="${cx}" y="${y(mejor / 1e6) - 8}" text-anchor="middle">`
+           + `${v.toFixed(0)}</text>`;
+      }
       x += bw + 2;
     });
     s += `<text class="mes" x="${cx}" y="${mT + ph + 22}" text-anchor="middle">${mes}</text>`;
