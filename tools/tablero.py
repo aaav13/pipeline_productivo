@@ -357,6 +357,13 @@ class Mano(BaseHTTPRequestHandler):
                 parcial.unlink(missing_ok=True)
                 return self._responder(400, {"error": f"subida incompleta ({leidos} de {n} bytes)"})
             parcial.rename(destino)
+            # Un csv nuevo deja sin efecto el veredicto del intento anterior de
+            # ese mismo mes: si no, la banda sigue mostrando "no se pudo
+            # procesar" con el motivo viejo encima de un archivo recien subido.
+            with _candado:
+                global _fin
+                if _fin and _fin.get("mes") == mes:
+                    _fin = None
             return self._responder(200, {"ok": True, "mes": mes, "bytes": leidos})
 
         if u.path == "/correr":
