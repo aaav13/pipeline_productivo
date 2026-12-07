@@ -1,0 +1,78 @@
+{
+ "generado_por": "tools/escalera_variables.py (sobre el ranking de canaritos.py)",
+ "regla": "las 1280 mejores del ranking de canaritos; es el escalon mas barato que queda a menos de 1% del mejor en ganancia",
+ "recorta": false,
+ "escalones_medidos": [
+  {
+   "variables": 40,
+   "ganancia": 1208927500.0,
+   "techo_modelo": 1221770000.0,
+   "techo_perfecto": 3255037500.0,
+   "pct_techo": 0.9894886107859908,
+   "enviados": 22839,
+   "aciertos": 1670,
+   "seg_por_entrenamiento": 2.6225976943969727,
+   "vs_mejor": -0.05139934833739723
+  },
+  {
+   "variables": 80,
+   "ganancia": 1231312500.0,
+   "techo_modelo": 1269290000.0,
+   "techo_perfecto": 3255037500.0,
+   "pct_techo": 0.9700797296126181,
+   "enviados": 21705,
+   "aciertos": 1662,
+   "seg_por_entrenamiento": 2.9415035247802734,
+   "vs_mejor": -0.033834667587337885
+  },
+  {
+   "variables": 150,
+   "ganancia": 1252762500.0,
+   "techo_modelo": 1277842500.0,
+   "techo_perfecto": 3255037500.0,
+   "pct_techo": 0.9803731680547485,
+   "enviados": 21445,
+   "aciertos": 1675,
+   "seg_por_entrenamiento": 4.497047424316406,
+   "vs_mejor": -0.017003646721187704
+  },
+  {
+   "variables": 300,
+   "ganancia": 1243000000.0,
+   "techo_modelo": 1272122500.0,
+   "techo_perfecto": 3255037500.0,
+   "pct_techo": 0.977107157526103,
+   "enviados": 20880,
+   "aciertos": 1652,
+   "seg_por_entrenamiento": 7.912520885467529,
+   "vs_mejor": -0.02466391903847398
+  },
+  {
+   "variables": 600,
+   "ganancia": 1254220000.0,
+   "techo_modelo": 1286037500.0,
+   "techo_perfecto": 3255037500.0,
+   "pct_techo": 0.9752592750988988,
+   "enviados": 20432,
+   "aciertos": 1651,
+   "seg_por_entrenamiento": 15.658880472183228,
+   "vs_mejor": -0.015860000431564658
+  },
+  {
+   "variables": 1280,
+   "ganancia": 1274432500.0,
+   "techo_modelo": 1283892500.0,
+   "techo_perfecto": 3255037500.0,
+   "pct_techo": 0.9926317818664725,
+   "enviados": 20457,
+   "aciertos": 1670,
+   "seg_por_entrenamiento": 27.78876805305481,
+   "vs_mejor": 0.0
+  }
+ ],
+ "canaritos": 60,
+ "n_completo": 1280,
+ "n_elegidas": 1280,
+ "variables": [],
+ "nota": "Se entrena con TODAS las variables. La lista va vacia a proposito: listar las 1.280 no agrega informacion y vuelve ilegible el archivo. El ranking completo de canaritos esta en la VM, en /home/ds/modelo/lab2019/canaritos.csv"
+}

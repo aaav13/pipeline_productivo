@@ -3,9 +3,13 @@
 Uso:
     uv run run.py 202007
 
-Corre los pasos en orden (ver docs/DAG.md). Si un paso lanza ErrorBloqueante,
-la corrida se corta con un mensaje claro y el csv NO se mueve a backup/,
-así se puede corregir y volver a correr.
+Corre los pasos en orden (ver docs/DAG.md). Si un paso falla, el csv NO se mueve
+a backup/, así se puede corregir y volver a correr.
+
+Códigos de salida:
+    0  el mes salió completo
+    1  una validación cortó la corrida (ErrorBloqueante): el mensaje dice qué dato está mal
+    2  error no previsto: queda el traceback y las instrucciones para reintentar
 """
 import argparse
 import logging
@@ -67,6 +71,19 @@ def main() -> int:
             log.error("BLOQUEANTE en %s: %s", nombre, e)
             log.error("Corrida cortada. El input queda en input/ para corregir y reintentar.")
             return 1
+        except Exception:                                   # noqa: BLE001
+            # Un error que no previmos. No lo tapamos, pero tampoco dejamos a la
+            # persona de guardia con un traceback pelado y nada que hacer.
+            log.error("ERROR NO PREVISTO en %s. Traza completa:", nombre, exc_info=True)
+            log.error("Esto no es una validacion que fallo: es un bug nuestro o un dato que nunca vimos.")
+            log.error("El csv NO se movio a backup/, sigue en input/.")
+            log.error("Para reintentar hay que deshacer lo que este paso dejo a medias:")
+            log.error("    uv run tools/reiniciar.py %s        # dice que borraria", args.periodo)
+            log.error("    uv run tools/reiniciar.py %s --si   # lo borra", args.periodo)
+            log.error("y despues 'uv run run.py %s' otra vez.", args.periodo)
+            log.error("Si no hay tiempo de arreglarlo: el mes anterior ya tiene su")
+            log.error("churn_<mes>.csv en output/, y el reporte explica con que estrategia salio.")
+            return 2
         ctx.tiempos[nombre] = time.time() - t
         log.info("%-16s OK en %5.1f s", nombre, ctx.tiempos[nombre])
 
