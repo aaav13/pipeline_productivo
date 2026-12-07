@@ -111,6 +111,9 @@ de salida, cambiando la ruta por `output/churn_202006.csv`.
 
 ### El tablero: lo mismo, pero con un botón
 
+> Para el día de la corrida hay una hoja aparte, en orden y sin explicaciones:
+> [docs/EN_CLASE.md](docs/EN_CLASE.md).
+
 Para quien prefiera no tipear, `tools/tablero.py` hace exactamente lo mismo —arrastrar
 el csv, un botón, el log en vivo y el reporte— y por dentro llama al mismo `run.py`.
 **No reemplaza a la línea de comandos**: si el tablero falla, se corre a mano y no se
@@ -154,8 +157,14 @@ nuestra. Lo que hay que hacer es **prender la VM unos diez minutos antes** y, si
 apuro, chequear que esté quieta:
 
 ```bash
-uptime && pgrep -a "unattended-upgr|dpkg|apt-get" || echo "limpio, se puede correr"
+uptime && { pgrep -af "unattended-upgrade|apt-get|dpkg|apt\.systemd" \
+  | grep -v "unattended-upgrade-shutdown" || echo "limpio, se puede correr"; }
 ```
+
+El `grep -v` es necesario: `unattended-upgrade` (el que instala) y
+`unattended-upgrade-shutdown` (un vigilante que duerme siempre prendido) comparten
+nombre, porque Linux lo corta a 15 caracteres. Sin excluirlo, el chequeo da
+siempre "ocupado". El `uptime` es el desempate.
 
 La corrida lenta y la rápida dieron un `churn_202006.csv` **idéntico byte a byte**:
 `apt` cuesta tiempo, no resultados.
