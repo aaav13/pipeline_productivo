@@ -55,7 +55,7 @@ Se hacen en la laptop, con commit y push; nunca en la VM. Cada una tiene que pas
 
 | # | Qué hay que hacer | Necesita | Estado |
 |---|---|---|---|
-| 3.1 | Llevar el `TRY_CAST` de `alejandro-delta-log` al `paso01` de Manuel (un valor roto queda NULL en vez de cortar la ingesta) | — | ⬜ |
+| 3.1 | Llevar el `TRY_CAST` de `alejandro-delta-log` al `paso01` de Manuel (un valor roto queda NULL en vez de cortar la ingesta). Decisiones 26 y 27 | — | ✅ |
 | 3.2 | Arreglar el falso positivo de PSI en la familia `Finiciomora`: aplicarle `RESTAR_MODA` como al resto de las fechas (`hallazgos.md` §8) | — | ⬜ |
 | 3.3 | `tools/romper_archivo.py`: generar archivos rotos (meses salteados, columnas borradas, tipos cambiados, duplicados, valores absurdos) y anotar qué hace el pipeline con cada uno | — | ⬜ |
 | 3.4 | Medir `delta_log` (nuestro experimento de inflación) contra el FE de Manuel en el banco de 2019 (`tools/lab2019.py`). Solo se cambia el FE si gana con margen | — | ⬜ |

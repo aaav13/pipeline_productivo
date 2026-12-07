@@ -77,10 +77,42 @@ Con eso, estás listo.
 Se hacen **de a uno y en orden**: 202007, después 202008, después 202009. Cada mes
 usa la historia de los anteriores, así que el orden no es opcional.
 
-**7. Bajar el csv a tu compu** (donde sea, el Escritorio está bien).
+La cátedra pasa un **link** para cada mes. El archivo tiene que terminar en
+`input/<yyyymm>.csv` (separado por comas, con encabezado). El paso de csv a parquet
+lo hace el pipeline solo (paso 01): no hay que convertir nada a mano.
 
-**8. Arrastrarlo a la zona de arriba del tablero.** Pesa ~80 MB, tarda un rato.
-Cuando termina, el mes aparece como *listo para procesar*.
+**7. Traer el archivo a la VM.** Dos caminos, según el link:
+
+- **Link público** (se descarga sin loguearse): lo más rápido es bajarlo **directo
+  en la VM**, sin pasar por la compu:
+
+  ```bash
+  gcloud compute ssh pipeline-vm --zone southamerica-east1-a --command "sudo -u alejandro bash -lc 'cd ~/pipeline_productivo/input && wget -O 202007.csv \"<link>\"'"
+  ```
+
+- **Link que pide login** (Drive, Zulip): bajarlo a la compu y después **arrastrarlo
+  a la zona de arriba del tablero** (paso 8), o subirlo con:
+
+  ```bash
+  gcloud compute scp 202007.csv pipeline-vm:/tmp/ --zone southamerica-east1-a
+  gcloud compute ssh pipeline-vm --zone southamerica-east1-a --command "sudo -u alejandro cp /tmp/202007.csv /home/alejandro/pipeline_productivo/input/"
+  ```
+
+**Antes de procesar, mirar el nombre y el formato.** Tiene que quedar exactamente
+`input/<yyyymm>.csv`. Si viene comprimido o con otro nombre, se arregla en la VM:
+
+| Viene como | Se arregla con |
+|---|---|
+| `202007.csv.gz` | `gunzip 202007.csv.gz` |
+| `202007.zip` | `unzip 202007.zip` y renombrar el csv de adentro |
+| `competencia_202007.csv` u otro nombre | `mv competencia_202007.csv 202007.csv` |
+
+Si el csv trae basura adentro (texto en columnas numéricas, vacíos, `NA`), **no hay
+que tocarlo**: el pipeline lo resuelve y lo avisa como alerta. Si corta, el mensaje
+dice por qué; se corrige y se vuelve a procesar el mismo mes.
+
+**8. Arrastrarlo a la zona de arriba del tablero** (solo si no está ya en `input/`).
+Pesa ~80 MB, tarda un rato. Cuando termina, el mes aparece como *listo para procesar*.
 
 **9. Apretar `Procesar 2020xx`.** Aparece el log en vivo. Tarda **3 a 4 minutos**
 (el límite de la cátedra son 15).

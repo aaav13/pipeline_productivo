@@ -62,6 +62,9 @@ def main() -> int:
     ctx = config.Contexto(periodo=args.periodo)
     t0 = time.time()
     log.info("=== Inicio %s ===", args.periodo)
+    # Si la ingesta escribe el parquet y despues una validacion corta, ese parquet
+    # tiene que irse: si no, al reintentar paso01 dice "ya fue procesado".
+    habia_historia = ctx.archivo_historia.exists()
 
     for nombre, paso in PASOS:
         t = time.time()
@@ -69,6 +72,10 @@ def main() -> int:
             paso(ctx)
         except config.ErrorBloqueante as e:
             log.error("BLOQUEANTE en %s: %s", nombre, e)
+            if not habia_historia and ctx.archivo_historia.exists():
+                ctx.archivo_historia.unlink()
+                log.error("Se saco %s de la historia: el mes no quedo procesado.",
+                          ctx.archivo_historia.name)
             log.error("Corrida cortada. El input queda en input/ para corregir y reintentar.")
             return 1
         except Exception:                                   # noqa: BLE001
