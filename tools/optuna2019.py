@@ -21,6 +21,18 @@ Las dos cosas que hacen que esto termine en una tarde
    Un trial que viene peor que la mediana despues del primer mes se corta ahi
    en vez de gastar los otros dos.
 
+Quien tiene la ultima palabra
+-----------------------------
+El total de los cinco meses NO decide. Tres de esos cinco son los meses sobre
+los que Optuna optimizo, asi que ahi el ganador juega de local: cualquier
+numero que saque esta inflado por haber sido elegido justamente por eso. El
+veredicto se toma sobre los meses que **nunca vio** (201906 y 201907).
+
+No es una sutileza: la primera corrida de 100 trials dio +2,2% en los meses
+buscados y -0,8% en los nuevos. Mirando solo el total parecia una mejora del
+1%; separado, era ruido de ajuste. Con cinco meses usables no alcanza para
+hacer los dos conjuntos disjuntos, asi que al menos se reporta la grieta.
+
 Se guarda en sqlite, asi que se puede cortar y retomar: vuelve a arrancar
 donde quedo y no repite trials.
 
@@ -44,6 +56,7 @@ ESTUDIO = "churn2019_ganancia"
 LISTA = Path(__file__).resolve().parent.parent / "docs" / "variables_elegidas.json"
 MEJORES = Path(__file__).resolve().parent.parent / "docs" / "params_optuna.json"
 
+MARGEN = 0.01            # cuanto tiene que ganar en los meses nuevos para desplazar al default
 SEMILLAS_BUSQUEDA = (800011, 800029)
 SEMILLAS_CONFIRMA = lab.SEMILLAS                 # las cinco
 MESES_BUSQUEDA = lab.MESES_SCORE_CORTO           # 201908, 201909, 201910
@@ -184,31 +197,56 @@ def main():
         print(f"  {nombre:20s} {g:>15,.0f}  {g/det.techo.sum():5.1%} del techo  "
               f"({time.time()-t0:.0f}s)", flush=True)
 
-    tabla = pd.DataFrame(filas).sort_values("ganancia", ascending=False)
+    nuevos = [m for m in MESES_CONFIRMA if m not in MESES_BUSQUEDA]
+    tabla = pd.DataFrame(filas)
+    tabla["buscados"] = sum(tabla[f"g_{m}"] for m in MESES_BUSQUEDA)
+    tabla["nuevos"] = sum(tabla[f"g_{m}"] for m in nuevos)
+    tabla = tabla.sort_values("nuevos", ascending=False)
     tabla.to_csv(f"{lab.CACHE}/optuna_confirmacion.csv", index=False)
-    print("\n" + tabla.drop(columns=["segundos"]).to_string(index=False))
 
-    gana = tabla.iloc[0]
-    g_base = float(tabla.loc[tabla.nombre == "default_produccion", "ganancia"].iloc[0])
-    print(f"\nmejor: {gana.nombre}, {gana.ganancia - g_base:+,.0f} "
-          f"({gana.ganancia / g_base - 1:+.1%}) contra el default de produccion")
+    base = tabla[tabla.nombre == "default_produccion"].iloc[0]
+    print(f"\n=== el veredicto lo dan los meses que Optuna NUNCA vio: {nuevos} ===")
+    print(f"{'':<20} {'buscados ' + str(MESES_BUSQUEDA[0])[:4] + '08-10':>22} "
+          f"{'NUEVOS ' + str(nuevos[0]) + '-' + str(nuevos[-1])[-2:]:>24}")
+    for r in tabla.itertuples():
+        print(f"{r.nombre:<20} {r.buscados:>15,.0f} {r.buscados/base.buscados-1:+7.2%} "
+              f"{r.nuevos:>15,.0f} {r.nuevos/base.nuevos-1:+7.2%}")
+    print(f"\n{'':<20} {'total 5 meses':>18} {'vs default':>11} {'% techo':>9} "
+          f"{'enviados':>9} {'aciertos':>9}")
+    for r in tabla.itertuples():
+        print(f"{r.nombre:<20} {r.ganancia:>18,.0f} {r.ganancia/base.ganancia-1:>+10.2%} "
+              f"{r.pct_techo:>9.2%} {r.enviados:>9,} {r.aciertos:>9,}")
 
-    if gana.nombre == "default_produccion":
-        print("Optuna no le gano al default. Se queda el default: no se cambia "
-              "nada por una diferencia que no existe.")
+    retadores = tabla[tabla.nombre != "default_produccion"]
+    gana = retadores.iloc[0]
+    ventaja = gana.nuevos / base.nuevos - 1
+    print(f"\nmejor retador en los meses nuevos: {gana.nombre}, {ventaja:+.2%}")
+
+    if ventaja < MARGEN:
+        print(f"No llega al margen de {MARGEN:.0%}. **Se queda el default de produccion.**\n"
+              f"Si hubieramos mirado el total de los cinco meses, "
+              f"{tabla.sort_values('ganancia').iloc[-1].nombre} parecia ganar por "
+              f"{tabla.ganancia.max()/base.ganancia - 1:+.2%}: esa diferencia esta\n"
+              f"concentrada en los tres meses sobre los que Optuna optimizo, que es\n"
+              f"exactamente lo que uno esperaria de ruido de ajuste.")
+        veredicto, pars = "se queda el default", None
     else:
-        pars = dict(top[[f"trial_{t.number}" for t in top].index(gana.nombre)].params)
-        MEJORES.write_text(json.dumps(
-            {"generado_por": "tools/optuna2019.py", "estudio": ESTUDIO,
-             "trials_completados": len(hechos),
-             "metrica": "ganancia del walk-forward 2019 al corte deducido de 2,5%",
-             "meses_busqueda": MESES_BUSQUEDA, "semillas_busqueda": list(SEMILLAS_BUSQUEDA),
-             "meses_confirmacion": MESES_CONFIRMA,
-             "semillas_confirmacion": list(SEMILLAS_CONFIRMA),
-             "ganancia_confirmada": float(gana.ganancia),
-             "ganancia_default": g_base,
-             "params": pars}, indent=1, ensure_ascii=False))
-        print(f"guardado en {MEJORES}")
+        veredicto = f"{gana.nombre} desplaza al default"
+        pars = dict(next(t for t in top if f"trial_{t.number}" == gana.nombre).params)
+        print(f"{gana.nombre} gana tambien donde no lo buscaron. Se adopta.")
+
+    MEJORES.write_text(json.dumps(
+        {"generado_por": "tools/optuna2019.py", "estudio": ESTUDIO,
+         "trials_completados": len(hechos),
+         "metrica": "ganancia del walk-forward 2019 al corte deducido de 2,5%",
+         "meses_busqueda": MESES_BUSQUEDA, "semillas_busqueda": list(SEMILLAS_BUSQUEDA),
+         "meses_confirmacion": MESES_CONFIRMA, "meses_nunca_vistos": nuevos,
+         "semillas_confirmacion": list(SEMILLAS_CONFIRMA),
+         "margen_exigido_en_meses_nuevos": MARGEN,
+         "veredicto": veredicto,
+         "tabla": tabla.drop(columns=["segundos"]).to_dict("records"),
+         "params": pars}, indent=1, ensure_ascii=False))
+    print(f"guardado en {MEJORES}")
 
 
 if __name__ == "__main__":

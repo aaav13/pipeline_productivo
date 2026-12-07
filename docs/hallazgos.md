@@ -567,3 +567,90 @@ caso manda al 3,7% de la cartera, muy lejos del tope del 12%.
 Eso está bien: es un freno de emergencia, no un control de uso diario. Pero conviene
 decirlo derecho el jueves — *la única evidencia del modo de falla que ese veto
 previene viene de 2020*. En un año tranquilo el veto no hace nada, y así tiene que ser.
+
+---
+
+## 13. Optuna: 100 trials para confirmar que el default ya estaba bien (`tools/optuna2019.py`)
+
+**Resultado: no se cambian los hiperparámetros.** Y el camino para llegar ahí es
+más interesante que la conclusión, porque a mitad de camino parecía lo contrario.
+
+El montaje: 100 trials sobre el walk-forward de 2019, con **métrica de ganancia en
+pesos** al corte deducido del 2,5%, no AUC. Un modelo puede mejorar el AUC y hacer
+menos plata, porque el AUC mide el orden de toda la cartera y a nosotros nos importa
+la punta. Búsqueda barata (201908–201910, dos semillas) y confirmación cara de los
+tres mejores (los cinco meses, cinco semillas). El default de producción se mide
+igual, como referencia.
+
+Corrió 6 horas y 51 minutos: **69 trials completos y 31 podados**. La poda por mes
+—cortar un trial que viene peor que la mediana después del primer mes— se ahorró
+casi un tercio del trabajo.
+
+### Lo que parecía
+
+| configuración | total 5 meses | vs. default |
+|---|---|---|
+| trial_78 | 1.283.920.000 | **+0,97%** |
+| trial_24 | 1.281.802.500 | +0,80% |
+| trial_94 | 1.277.787.500 | +0,49% |
+| default de producción | 1.271.600.000 | — |
+
+Tres de tres le ganan al default. Parece una mejora chica pero consistente, y la
+tentación es adoptarla.
+
+### Lo que era
+
+Tres de esos cinco meses son **los meses sobre los que Optuna optimizó**. Ahí el
+ganador juega de local: fue elegido, entre 69 candidatos, justamente por hacer buen
+número en esos meses. Separando:
+
+| configuración | buscados (201908–10) | vs. default | **nunca vistos (201906–07)** | **vs. default** |
+|---|---|---|---|---|
+| trial_78 | 760.100.000 | +2,22% | 523.820.000 | **−0,79%** |
+| trial_24 | 754.352.500 | +1,44% | 527.450.000 | **−0,10%** |
+| trial_94 | 749.540.000 | +0,80% | 528.247.500 | **+0,05%** |
+| default | 743.627.500 | — | 527.972.500 | — |
+
+**Toda la ventaja está donde Optuna buscó, y se evapora donde no.** El mejor de los
+tres es el que peor queda en los meses nuevos. Los otros dos empatan. Eso no es una
+mejora del 1%: es ruido de ajuste, y la forma del ruido es exactamente la que uno
+esperaría —el que más se ajustó a los tres meses de búsqueda es el que peor
+generaliza.
+
+Si hubiéramos mirado solo la primera tabla, habríamos cambiado los hiperparámetros
+de producción tres días antes de la entrega a cambio de nada.
+
+### El detalle que lo explica
+
+| configuración | techo del modelo | % del techo que convierte | enviados | aciertos |
+|---|---|---|---|---|
+| trial_78 | 1.311.860.000 | 97,87% | 21.152 | 1.696 |
+| default | 1.286.862.500 | **98,81%** | **20.440** | 1.667 |
+
+Los modelos de Optuna **ordenan mejor**: su techo es 25 millones más alto. Pero
+**convierten peor**, porque están peor calibrados en la zona del corte, y mandan 712
+estímulos de más. Ganaron la carrera equivocada: optimizaron la capacidad de separar
+y perdieron en la de poner el número correcto en el lugar correcto.
+
+Es el mismo patrón de la §11, donde los modelos chicos también mandaban de más. Y es
+otra forma de ver por qué el corte deducido funciona tan bien: no depende de que el
+modelo sea el mejor posible, depende de que la probabilidad esté bien puesta.
+
+### Lo que hay que arreglar en el método
+
+Con cinco meses usables no alcanza para que los meses de búsqueda y los de
+confirmación sean **disjuntos**, que es como habría que hacerlo. Lo que se puede
+hacer, y ahora el script lo hace solo, es **reportar la grieta** y tomar el veredicto
+sobre los meses nunca vistos, exigiendo un 1% de margen ahí. Si alguien vuelve a
+correr esto, va a ver las dos columnas y no se va a comer el espejismo.
+
+Un diseño más limpio para la próxima: buscar en 201906–201908 y confirmar en
+201909–201910, sin solapamiento. Cuesta la mitad de meses de confirmación, pero la
+respuesta que da se puede creer entera.
+
+### Para el jueves
+
+Si preguntan si usamos Optuna: sí, 100 trials con métrica de ganancia y varias
+semillas, y **la respuesta fue que el default ya estaba bien**. Eso no es un
+experimento fallido; es el experimento haciendo su trabajo. Lo que sí sería un error
+es haber corrido Optuna y adoptar el ganador sin preguntarse dónde ganó.
