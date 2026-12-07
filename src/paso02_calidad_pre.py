@@ -76,7 +76,13 @@ def run(ctx: config.Contexto) -> None:
 
     # El nombre del archivo y lo que el archivo dice ser tienen que coincidir.
     # Si no, el FE arma el panel igual y recien falla 35 s despues, en paso03.
-    meses_adentro = sorted(int(m) for m in actual.foto_mes.dropna().unique())
+    try:
+        meses_adentro = sorted(int(m) for m in actual.foto_mes.dropna().unique())
+    except (TypeError, ValueError):
+        crudos = sorted(map(str, actual.foto_mes.dropna().unique()))[:5]
+        raise config.ErrorBloqueante(
+            f"La columna foto_mes no trae numeros yyyymm sino {crudos}. "
+            f"Se espera 202007, no '2020-07' ni 'jul-2020'.") from None
     if meses_adentro != [ctx.periodo]:
         raise config.ErrorBloqueante(
             f"El archivo se llama {ctx.periodo}.csv pero su columna foto_mes dice "

@@ -93,6 +93,11 @@ def main() -> int:
     fallas += not corta_diciendo("nombre y foto_mes no coinciden",
                                  mes_sano(periodo=202006), "foto_mes")
 
+    print("\nfoto_mes con un formato que no es yyyymm")
+    con_guion = mes_sano()
+    con_guion["foto_mes"] = "2020-07"
+    fallas += not corta_diciendo("dice que espera 202007", con_guion, "202007")
+
     print("\nVarios meses en el mismo archivo")
     mezcla = pd.concat([mes_sano(202007, 10), mes_sano(202006, 10)], ignore_index=True)
     fallas += not corta_diciendo("un mes por archivo", mezcla, "un mes por archivo")

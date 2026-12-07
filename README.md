@@ -136,9 +136,9 @@ es más rápido. El tablero toma cualquier cosa que ya esté ahí.
 
 ### Prendé la VM diez minutos antes
 
-Al arrancar, Ubuntu se pone solo a instalar las actualizaciones pendientes
-(`unattended-upgrades`, y hay más de 300). Eso **compite con el pipeline**, y se
-nota: el mismo mes 202006, con los mismos datos y el mismo código, tardó
+Al arrancar, Ubuntu se pone solo a instalar las actualizaciones que tenga
+pendientes (`unattended-upgrades`). Eso **compite con el pipeline**, y se nota: el
+mismo mes 202006, con los mismos datos y el mismo código, tardó
 
 | cuándo | segundos |
 |---|---|
@@ -159,6 +159,13 @@ uptime && pgrep -a "unattended-upgr|dpkg|apt-get" || echo "limpio, se puede corr
 
 La corrida lenta y la rápida dieron un `churn_202006.csv` **idéntico byte a byte**:
 `apt` cuesta tiempo, no resultados.
+
+Ojo con una cosa, para no sacar la conclusión de más: esto pasa cuando hay
+actualizaciones **pendientes**, o sea típicamente en el primer arranque del día o
+después de varios días sin prender la máquina. Un rato más tarde volvimos a
+prenderla, ya sin nada pendiente, y el mes tardó 199,4 s sin esperar nada. El
+chequeo de dos segundos de arriba te dice en cuál de los dos casos estás; es más
+confiable que la regla de los diez minutos.
 
 Si la máquina se apaga sola mientras tanto, **no es un error**: ver "Pendientes
 operativos" en [docs/hallazgos.md](docs/hallazgos.md). Se vuelve a prender con el primer
