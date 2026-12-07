@@ -616,11 +616,21 @@ let orden = [];
 const color = e => 'var(--s' + (orden.indexOf(e) + 1) + ')';
 
 function banda(e) {
+  const fallo = e.ultima && e.ultima.codigo !== 0;
   const b = $('#banda'), t = $('#bandaTxt');
   if (e.corriendo) {
     b.className = 'banda corriendo';
     t.innerHTML = 'Procesando <b>' + texto(e.corriendo) + '</b>. Tarda unos 3 minutos; '
                 + 'el log de abajo se actualiza solo.';
+  } else if (fallo && (e.enEspera || []).includes(e.ultima.mes)) {
+    // Fallo y el csv sigue en input/. Sin este caso la banda decia "listo para
+    // procesar" y te invitaba a apretar de nuevo el mismo boton que acaba de
+    // fallar, tapando el motivo justo en el lugar mas visible de la pantalla.
+    b.className = 'banda rota';
+    t.innerHTML = '<b>' + texto(e.ultima.mes) + ' no se pudo procesar.</b> '
+                + (e.ultima.motivo ? texto(e.ultima.motivo) + ' ' : '')
+                + 'El csv sigue en input/: se corrige el problema y se vuelve a '
+                + 'apretar el botón del paso 2.';
   } else if (e.enEspera.length) {
     b.className = 'banda lista';
     t.innerHTML = '<b>' + texto(e.enEspera[0]) + '</b> está listo para procesar. '
@@ -629,12 +639,12 @@ function banda(e) {
     b.className = 'banda lista';
     t.innerHTML = '<b>' + texto(e.ultima.mes) + '</b> terminó bien en '
                 + e.ultima.segundos + ' s. Ya podés subir el mes siguiente.';
-  } else if (e.ultima) {
+  } else if (fallo) {
     b.className = 'banda rota';
     t.innerHTML = '<b>' + texto(e.ultima.mes) + ' no se pudo procesar.</b> '
                 + (e.ultima.motivo ? texto(e.ultima.motivo) + ' '
                                    : 'El log de abajo dice qué pasó. ')
-                + 'El csv sigue en input/, así que se corrige y se reintenta.';
+                + 'Su csv ya no está en input/: hay que volver a subirlo.';
   } else {
     b.className = 'banda';
     t.textContent = 'No hay nada pendiente. Arrastrá el csv del mes en el paso 1.';
