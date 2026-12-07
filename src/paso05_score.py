@@ -279,9 +279,17 @@ def elegir_campeon(periodo: int, salidas: dict) -> tuple:
     g = _ganancias_cerradas()
     if g.empty or int(g.n.min()) < config.MESES_PARA_CAMBIAR_CAMPEON:
         cerrados = 0 if g.empty else int(g.n.min())
-        plural = "mes cerrado" if cerrados == 1 else "meses cerrados"
-        return incumbente, (f"solo {cerrados} {plural}, hacen falta "
-                            f"{config.MESES_PARA_CAMBIAR_CAMPEON} para dejar que los datos manden"), vetos, avisos
+        cuantos = ("todavia no hay ningun mes cerrado" if cerrados == 0
+                   else f"solo hay {cerrados} mes cerrado" if cerrados == 1
+                   else f"solo hay {cerrados} meses cerrados")
+        return incumbente, (f"{cuantos}, hacen falta {config.MESES_PARA_CAMBIAR_CAMPEON} "
+                            f"para dejar que los datos manden"), vetos, avisos
+
+    # De aca en adelante se compara SOLO entre las sanas. Si una quedo afuera
+    # por veto, el motivo lo dice: "el mejor" sin decir entre quienes se presta
+    # a que alguien lea que gano una comparacion que en realidad no se hizo.
+    afuera = (f" (comparando solo entre las sanas; {', '.join(sorted(vetos))} quedo afuera "
+              f"por veto)") if vetos else ""
 
     g = g[g.estrategia.isin(sanos)]
     if g.empty:
@@ -289,7 +297,8 @@ def elegir_campeon(periodo: int, salidas: dict) -> tuple:
 
     mejor = g.sort_values("g", ascending=False).iloc[0]
     if mejor.estrategia == incumbente:
-        return incumbente, f"sigue siendo el mejor en {int(mejor.n)} meses cerrados", vetos, avisos
+        return incumbente, (f"sigue siendo el mejor en {int(mejor.n)} meses "
+                            f"cerrados{afuera}"), vetos, avisos
 
     base = g[g.estrategia == incumbente]
     if base.empty:
@@ -298,9 +307,9 @@ def elegir_campeon(periodo: int, salidas: dict) -> tuple:
     ventaja = mejor.g / base.g.iloc[0] - 1
     if ventaja < config.MARGEN_CAMPEON:
         return incumbente, (f"{mejor.estrategia} gana por {ventaja:+.1%}, menos que el margen "
-                            f"de {config.MARGEN_CAMPEON:.0%}: empatar no destrona"), vetos, avisos
+                            f"de {config.MARGEN_CAMPEON:.0%}: empatar no destrona{afuera}"), vetos, avisos
     return str(mejor.estrategia), (f"destrona a {incumbente} por {ventaja:+.1%} en "
-                                   f"{int(mejor.n)} meses cerrados"), vetos, avisos
+                                   f"{int(mejor.n)} meses cerrados{afuera}"), vetos, avisos
 
 
 # --------------------------------------------------------------- paso

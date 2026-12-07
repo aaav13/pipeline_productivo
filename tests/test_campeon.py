@@ -135,6 +135,8 @@ def main():
     fallas += not check("  el motivo habla de la probabilidad",
                        "probabilidad media" in vetos.get(E2, ""), True)
     fallas += not check("  y no se la corona aunque gane 9x", est, E1)
+    fallas += not check("  el motivo aclara que la comparacion excluyo a la vetada",
+                       "quedo afuera por veto" in motivo, True)
 
     # 9b. Control del caso 9: con la MISMA tasa y la probabilidad normal, no hay veto.
     #     O sea que lo que disparo el veto fue la probabilidad y nada mas.

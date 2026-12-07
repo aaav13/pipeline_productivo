@@ -323,9 +323,10 @@ números de BAJA+1 vienen de la corrida que tenía el bug del sorteo.
   202004; 2,35 y 1,80 en 202003), porque son fechas crudas que se corren con el
   calendario. Es un falso positivo conocido, que ensucia las alertas de verdad:
   hay que aplicarle `RESTAR_MODA` como al resto de las fechas (§14.5).
-- **El veto por salud no mira la deriva de la probabilidad**, y por eso es ciego a
-  `E2_estatico`, que manda un top-k congelado y no puede cambiar cuántos manda
-  (§14.4). Decidido y no hecho: decisión 20.
+- ~~El veto por salud no mira la deriva de la probabilidad~~ **Hecho:** ahora mira
+  los dos síntomas y es asimétrico (subir veta, bajar avisa). Verificado contra los
+  seis meses con `tools/repasar_campeon.py`: ninguna decisión ya tomada cambia
+  (§15).
 - **La VM se apaga sola, y no es un error.** El programa `memcpu` de la cátedra
   (`/home/ds/machina/`) la apaga cuando se cumplen **las tres cosas juntas**: CPU
   bajo 10% por más de 15 min, sin actividad de escritorio por más de 30 min, y
@@ -579,6 +580,10 @@ Eso está bien: es un freno de emergencia, no un control de uso diario. Pero con
 decirlo derecho el jueves — *la única evidencia del modo de falla que ese veto
 previene viene de 2020*. En un año tranquilo el veto no hace nada, y así tiene que ser.
 
+**Al día:** esto quedó medido sobre la versión del veto que sólo miraba la tasa de
+envío. Después se le agregó el ojo de la probabilidad (§15). Lo que pasa con ése en
+2019 está medido aparte, en 15.3.
+
 ---
 
 ## 13. Optuna: 100 trials para confirmar que el default ya estaba bien (`tools/optuna2019.py`)
@@ -795,9 +800,9 @@ correcto si las probabilidades bajaron de verdad— y no se puede saber hasta qu
 202005 se cierre en 202007. Pero merece al menos un aviso.
 
 El arreglo de los dos es el mismo y es chico: **vetar también por deriva de la
-probabilidad media** contra la historia de esa misma estrategia, en los dos
-sentidos. Queda como pendiente decidida, no hecha: cambia qué estrategia puede
-mandar en vivo y eso no se toca tres días antes sin discutirlo.
+probabilidad media** contra la historia de esa misma estrategia. **Está hecho y
+verificado: §15.** No salió simétrico —subir veta, bajar avisa— y el motivo de esa
+asimetría sale de 14.3, acá arriba.
 
 ### 14.5 El monitoreo detectó el quiebre de 2020 sin ver una sola etiqueta
 
@@ -845,3 +850,138 @@ Seis meses corridos en cadena, ninguno se cortó, el peor tardó 379 s de 900, y
 seis recomendaciones están en `output/`. La regla de campeona se ejercitó en sus
 tres ramas y el mes siguiente le dio la razón. Lo que no sabemos hacer está escrito
 en 14.3 y 14.4, con el número que lo muestra.
+
+---
+
+## 15. El veto, con los dos ojos abiertos (`src/paso05_score.elegir_campeon`)
+
+La §14.4 encontró que el veto por salud miraba **un solo síntoma** —cuántos
+clientes manda una estrategia— y que eso deja a `E2_estatico` fuera de alcance:
+manda un top-k congelado de 4.327, así que su tasa es ~2,9% todos los meses **por
+construcción** y no existe un mes en el que pueda ser vetada. Y sí se descalibró.
+Esta sección es el arreglo y su verificación.
+
+### 15.1 Qué se mira ahora
+
+| síntoma | absoluto | contra su propia historia | si se pasa |
+|---|---|---|---|
+| **cuántos manda** | más del 12% de la cartera | más del doble | **veta** |
+| **con qué probabilidad lo dice** | media arriba del punto de equilibrio (2,5%) | más del doble | **veta** |
+| **con qué probabilidad lo dice** | — | menos de la mitad | **avisa** |
+
+Dos decisiones de diseño que vale explicar, porque las dos se pueden discutir:
+
+**El límite absoluto de la probabilidad se ata al punto de equilibrio, no a un
+número inventado.** `VETO_PROB_ABSOLUTA = UMBRAL`. El argumento es corto: si la
+probabilidad **media de toda la cartera** pasa el punto de equilibrio, el modelo
+está diciendo que conviene estimular al cliente promedio. Eso no es un mes raro, es
+un modelo roto. Y como `UMBRAL` sale de los premios de la consigna, si alguien
+cambia los premios el límite se mueve solo.
+
+**La asimetría es a propósito.** La probabilidad que **sube** de más veta; la que
+**baja** de más sólo avisa. Dos motivos:
+
+1. Mandar de más cuesta plata de verdad: 27.500 por estímulo errado. Mandar de
+   menos deja plata sobre la mesa, que es malo pero no es lo mismo.
+2. **En 202002 la tasa base se cayó de verdad un 60%** (§14.3): 213 BAJA+2 contra
+   521 del mes anterior. Un modelo **bien calibrado** tiene que bajar su
+   probabilidad en un mes así. Vetarlo sería castigarlo por tener razón. Y sin las
+   etiquetas los dos casos —*el mundo cambió* y *el modelo se apagó*— no se
+   distinguen; las etiquetas llegan dos meses después.
+
+Por eso el aviso dice **cuándo se va a poder saber**:
+
+> Ojo con 'E1_reentrena': probabilidad media 0.21%, 2.1 veces MENOS que su historia
+> (0.44%), y manda 2610 clientes. Puede ser un mes con menos bajas de verdad o el
+> modelo apagandose: se sabe cuando cierre 202007.
+
+### 15.2 La verificación que importa: ¿cambia algo de lo ya decidido?
+
+Tocar la regla que elige quién manda, tres días antes de la entrega, obliga a
+contestar eso con un número y no con una opinión. `tools/repasar_campeon.py`
+rejuega la regla sobre los seis meses ya corridos usando las probabilidades y los
+envíos guardados en `scores`, **sin reentrenar nada**.
+
+Lo importante del script es que no hace trampa con el tiempo: para rejugar el mes M
+arma una copia de la base con sólo lo que existía cuando ese mes corrió de verdad
+—`scores` de los meses anteriores, `ganancia` hasta M-3, que es lo último que
+`paso06` pudo cerrar, `corridas` anteriores a M—. Si se le da la base completa, el
+mes M ve ganancias del futuro y la respuesta no significa nada.
+
+Resultado:
+
+| mes | campeona antes | campeona ahora | qué agrega la regla nueva |
+|---|---|---|---|
+| 202001 | E1 | **E1** | — |
+| 202002 | E1 | **E1** | — |
+| 202003 | E1 | **E1** | — |
+| 202004 | E1 | **E1** | — |
+| 202005 | E1 | **E1** | **aviso** a E1: prob 0,21% contra 0,44% de su historia |
+| 202006 | E1 | **E1** | **VETO** a E2: prob 1,82%, **4,0 veces** su propia historia |
+
+**Ninguna de las seis decisiones cambia**, o sea que los seis `churn_<mes>.csv` que
+están en `output/` siguen siendo los mismos. El veto nuevo sí se dispara, y se
+dispara en el mes y sobre la estrategia donde la §14.4 dijo que haría falta.
+
+Un cambio de redacción que salió del rejuego: en 202006 el motivo pasó de
+*"E2_estatico gana por +2,8%, menos que el margen de 5%"* a *"sigue siendo el mejor
+en 3 meses cerrados (comparando solo entre las sanas; E2_estatico quedo afuera por
+veto)"*. Es la misma decisión por un camino más honesto: E1 no gana por un
+tecnicismo del margen, gana porque la otra no estaba en condiciones de competir. Y
+el motivo ahora aclara entre quiénes se comparó, porque *"el mejor"* sin decir entre
+quiénes se presta a que alguien lea que ganó una comparación que no se hizo.
+
+### 15.3 Qué hace el veto nuevo en un año sin quiebre
+
+La §12.4 dejó dicho que el veto por tasa **nunca se habría disparado en 2019**, y que
+la única evidencia del modo de falla que previene viene de 2020. Con el ojo nuevo hay
+que volver a preguntarlo, porque un veto que se dispara en un año tranquilo es un
+veto inútil: te corta la estrategia buena por nada.
+
+Medido sobre los cinco meses limpios, con las predicciones crudas que ya estaban
+cacheadas, sin reentrenar:
+
+| mes | prob. media de la cartera | manda | contra la mediana previa | veredicto |
+|---|---|---|---|---|
+| 201906 | 0,4443% | 3,38% | — (sólo el tope absoluto) | ok |
+| 201907 | 0,3717% | 2,80% | 0,84× | ok |
+| 201908 | 0,4070% | 3,10% | 1,00× | ok |
+| 201909 | 0,3601% | 2,74% | 0,88× | ok |
+| 201910 | 0,4343% | 3,49% | 1,12× | ok |
+
+En los cinco meses la probabilidad media se mueve entre **0,360% y 0,444%: un rango
+de 1,23 veces** de punta a punta, y el peor factor contra la historia es **1,12×**.
+El veto pide 2,00× y el aviso pide bajar a 0,50×. O sea que en un año normal el ojo
+nuevo **no hace nada**, igual que el viejo, y las dos puertas quedan lejos.
+
+Contra eso, E2 en 202006 dio **4,0×**. La distancia entre 1,12 y 4,0 es lo que hace
+que el umbral de 2,0 no sea un número elegido a dedo: cae en el medio de un hueco
+grande, no entre dos valores parecidos.
+
+### 15.4 Lo que no cubre
+
+- **El veto sigue siendo una señal de forma, no de acierto.** Dice *esta estrategia
+  se está comportando raro*, no *esta estrategia se equivoca*. Lo segundo necesita
+  las etiquetas.
+- **La probabilidad media es un resumen grueso.** Un modelo puede mantener la media
+  y arruinar el orden. Para eso está el `pct_techo` del reporte, que llega con dos
+  meses de atraso.
+- **Dos meses de historia son poca mediana.** En 202002 la referencia era un solo
+  mes. El veto relativo recién tiene sentido con tres o cuatro meses encima; antes
+  de eso, lo que protege es el límite absoluto.
+
+### Para el jueves
+
+Si preguntan cómo saben que una estrategia se rompió sin tener las etiquetas: se
+mira cuántos manda **y** con qué probabilidad lo dice, porque cada síntoma ve una
+falla que el otro no, y el segundo es el único visible en un modelo congelado.
+
+Si preguntan si eso cambió algo de lo que ya habían entregado: **no**, y está medido
+con `tools/repasar_campeon.py` sobre los seis meses, con la base recortada a lo que
+existía en cada uno.
+
+Si preguntan de dónde sale el factor 2: de que en 2019 el peor mes da 1,12× y E2 en
+202006 da 4,0× (15.3). El umbral cae en el medio de un hueco grande, no entre dos
+valores parecidos.
+
+25 verificaciones en `tests/test_campeon.py`.

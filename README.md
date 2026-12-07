@@ -102,9 +102,17 @@ Las dos se guardan en la base todos los meses. La que manda es la campeona.
 
 Dos preguntas, **en este orden**:
 
-1. **¿Quién está sana?** Una estrategia que manda a más del 12% de la cartera,
-   o al doble de lo que ella misma venía mandando, queda vetada. No puede ser
-   campeona gane lo que gane.
+1. **¿Quién está sana?** Se mira por dos lados, porque cada uno ve una falla
+   que el otro no:
+   - **cuántos manda**: más del 12% de la cartera, o el doble de lo que ella
+     misma venía mandando → vetada.
+   - **con qué probabilidad lo dice**: media arriba del punto de equilibrio
+     (2,5%), o el doble de su propia historia → vetada. Si en cambio *baja* a
+     menos de la mitad, **avisa y no veta** (el motivo, en `config.py`).
+
+   Una estrategia vetada no puede ser campeona gane lo que gane. El segundo ojo
+   existe porque `E2_estatico` manda un top-k congelado: su tasa es la misma
+   todos los meses por construcción, así que la tasa nunca la podría vetar.
 2. **Entre las sanas, ¿alguna gana por margen?** Tiene que superar a la
    campeona actual por 5% de ganancia realizada acumulada, sobre al menos 2
    meses cerrados. Empatar no destrona.
@@ -120,7 +128,14 @@ de derrumbarse.
 La regla está en `src/paso05_score.elegir_campeon` y se verifica con:
 
 ```bash
-python3 tests/test_campeon.py     # 12 verificaciones, corre en segundos
+python3 tests/test_campeon.py     # 25 verificaciones, corre en segundos
+```
+
+Y para contestar *"¿un cambio en la regla altera alguna decisión que ya
+tomamos?"* sin reentrenar nada, rejugándola sobre los meses ya corridos:
+
+```bash
+uv run tools/repasar_campeon.py
 ```
 
 ---
