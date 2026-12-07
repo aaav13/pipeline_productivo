@@ -77,7 +77,11 @@ def main() -> int:
     meses = rango(a.meses)
     print(f"{'DESHACIENDO' if a.si else 'ENSAYO (no toca nada; agregar --si)'}: {meses}\n")
 
-    tocados = []
+    # Primero se arma el plan ENTERO, sin tocar nada, archivos y base incluidas.
+    # El orden importa: antes esto consultaba la base DESPUES de mover y borrar
+    # archivos, asi que un error ahi dejaba el mes a medio deshacer -- el csv de
+    # vuelta en input/, el parquet borrado y las filas todavia en la base.
+    tocados, plan_archivos = [], []
     for mes in meses:
         acciones, rechazo = plan_de(mes)
         if rechazo:
@@ -88,28 +92,36 @@ def main() -> int:
             continue
         tocados.append(mes)
         for que, origen, destino in acciones:
+            plan_archivos.append((mes, que, origen, destino))
             if que == "mover":
                 print(f"  {mes}  backup/{origen.name} -> input/")
-                if a.si:
-                    shutil.move(str(origen), str(destino))
             else:
                 print(f"  {mes}  borrar {origen.relative_to(config.RAIZ)}")
-                if a.si:
-                    origen.unlink()
 
+    plan_base = []
     if tocados and config.DB.exists():
         con = duckdb.connect(str(config.DB))
         existentes = {r[0] for r in con.sql("SHOW TABLES").fetchall()}
+        lista = ", ".join(str(m) for m in tocados)
         for t in TABLAS:
             if t not in existentes:
                 continue
-            lista = ", ".join(str(m) for m in tocados)
-            n = con.sql(f"SELECT count(*) FROM {t} WHERE periodo IN ({lista})").fetchone()[0]
+            n = con.sql(f"SELECT count(*) FROM {t} WHERE periodo IN ({lista})").fetchall()[0][0]
             if n:
                 print(f"  base: borrar {n} filas de {t}")
-                if a.si:
-                    con.sql(f"DELETE FROM {t} WHERE periodo IN ({lista})")
+                plan_base.append(t)
+        if a.si:
+            for t in plan_base:
+                con.sql(f"DELETE FROM {t} WHERE periodo IN ({lista})")
         con.close()
+
+    # Recien ahora se toca el disco, con el plan completo ya impreso.
+    if a.si:
+        for mes, que, origen, destino in plan_archivos:
+            if que == "mover":
+                shutil.move(str(origen), str(destino))
+            else:
+                origen.unlink()
 
     if not a.si:
         print("\nNada de esto se hizo. Volvé a correrlo con --si.")

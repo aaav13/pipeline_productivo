@@ -20,7 +20,7 @@ CREATE TABLE crudo AS
 SELECT * FROM read_csv('{SRC}', header=true, sample_size=-1)
 WHERE foto_mes <= 202008
 """)
-print("crudo leido:", d.sql("select count(*) from crudo").fetchone()[0], "filas en",
+print("crudo leido:", d.sql("select count(*) from crudo").fetchall()[0][0], "filas en",
       round(time.time() - t0), "s", flush=True)
 
 # mes como fecha, para poder sumar meses sin pelear con el 12 -> 01
