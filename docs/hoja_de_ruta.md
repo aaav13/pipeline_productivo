@@ -35,10 +35,10 @@ Es el camino crítico: sin esto no hay jueves.
 
 | # | Qué hay que hacer | Necesita | Estado |
 |---|---|---|---|
-| 1.1 | Revisar que la historia de `pipeline-vm` tenga el formato que espera el código de Manuel (se armó con la ingesta vieja; él la siembra con `tools/sembrar_historia.py`). Rearmarla si hace falta | — | ⬜ |
-| 1.2 | En la VM: `git pull` y `uv sync` | — | ⬜ |
-| 1.3 | Correr 202001 a 202006 en orden, desde `~/stash2020`, y anotar los tiempos de cada mes | 1.1, 1.2 | ⬜ |
-| 1.4 | Revisar el reporte y las salidas contra el ensayo de Manuel (`hallazgos.md` §14): misma campeona, ganancias parecidas | 1.3 | ⬜ |
+| 1.1 | Revisar que la historia de `pipeline-vm` tenga el formato que espera el código de Manuel (se armó con la ingesta vieja; él la siembra con `tools/sembrar_historia.py`). Rearmarla si hace falta | — | ✅ 2019 sola, sin clase, 152 DOUBLE + 2 BIGINT (igual que la ingesta nueva). Los 2020 estaban en parquet: se pasaron a csv en `~/stash2020/csv/` |
+| 1.2 | En la VM: `git pull` y `uv sync` | — | ✅ |
+| 1.3 | Correr 202001 a 202006 en orden, desde `~/stash2020`, y anotar los tiempos de cada mes | 1.1, 1.2 | ✅ 07/12, ingesta vieja: 317, 181, 180, 185, 188, 188 s (Manuel: 379, 245, 230, 202, 198, 216) |
+| 1.4 | Revisar el reporte y las salidas contra el ensayo de Manuel (`hallazgos.md` §14): misma campeona, ganancias parecidas | 1.3 | ✅ Ganancias de 202001–202004 **idénticas al peso** a las de Manuel, misma campeona (E1) los seis meses, E2 vetada en 202006 |
 | 1.5 | Medir la VM recién prendida contra la VM quieta (el efecto `apt` de `hallazgos.md` §16) | 1.3 | ⬜ |
 
 ### 2. Que funcione en manos de los tres (martes 8)
