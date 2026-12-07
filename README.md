@@ -109,6 +109,31 @@ gcloud compute scp desktop-jr:/tmp/reporte.html ~/Desktop/ --zone northamerica-n
 Se abre con doble clic, es un html suelto sin dependencias. Lo mismo sirve para el csv
 de salida, cambiando la ruta por `output/churn_202006.csv`.
 
+### El tablero: lo mismo, pero con un botón
+
+Para quien prefiera no tipear, `tools/tablero.py` hace exactamente lo mismo —arrastrar
+el csv, un botón, el log en vivo y el reporte— y por dentro llama al mismo `run.py`.
+**No reemplaza a la línea de comandos**: si el tablero falla, se corre a mano y no se
+pierde nada.
+
+En la VM, como `ds`:
+
+```bash
+uv run tools/tablero.py
+```
+
+Escucha **sólo en 127.0.0.1**, así que no queda expuesto a internet. Para verlo desde
+la propia máquina hay que abrir un túnel, en **tu** terminal:
+
+```bash
+gcloud compute ssh desktop-jr --zone northamerica-northeast2-b -- -N -L 8900:localhost:8900
+```
+
+y abrir <http://localhost:8900>. Esa terminal queda ocupada mientras dure el túnel.
+
+Subir por el navegador es **opcional**: los meses pesan ~80 MB y un `scp` a `input/`
+es más rápido. El tablero toma cualquier cosa que ya esté ahí.
+
 Si la máquina se apaga sola mientras tanto, **no es un error**: ver "Pendientes
 operativos" en [docs/hallazgos.md](docs/hallazgos.md). Se vuelve a prender con el primer
 comando y no se pierde nada.
