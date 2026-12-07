@@ -41,8 +41,10 @@ que producen cada tabla están en `tools/` y se nombran en cada sección.
 > defender es peor que no tenerlo.
 
 Las cifras de ganancia usan **1.072.500 por acierto BAJA+2 y 27.500 por estímulo
-errado**, que son las de esta competencia. Ojo: `src/config.py` todavía tiene las
-de la competencia 01 (780.000 / 20.000) — ver "Pendientes".
+errado**, que son las de esta competencia, y `src/config.py` las tiene así
+(`GANANCIA_ACIERTO`, `COSTO_ESTIMULO`). El umbral del corte no se escribe a mano:
+se calcula como `COSTO_ESTIMULO / (GANANCIA_ACIERTO + COSTO_ESTIMULO)`, así que si
+alguien cambia los premios, el corte se mueve solo.
 
 ---
 
@@ -311,10 +313,19 @@ números de BAJA+1 vienen de la corrida que tenía el bug del sorteo.
 
 ## 8. Pendientes operativos
 
-- **`src/config.py` tiene las constantes de la competencia 01** (780.000 /
-  20.000). La razón es la misma (39), así que el corte del 2,5% no cambia, pero
-  **toda ganancia reportada queda 37,5% baja**. Hay que corregirlo.
-- **`src/fe.py` no está enchufado** a `src/paso03_fe.py` ni al resto de `run.py`.
+- ~~`src/config.py` tiene las constantes de la competencia 01~~ **Hecho:**
+  `GANANCIA_ACIERTO = 1_072_500` y `COSTO_ESTIMULO = 27_500`, y `UMBRAL` se calcula
+  de los dos, así que no se puede desincronizar.
+- ~~`src/fe.py` no está enchufado~~ **Hecho:** `src/paso03_fe.py` llama a
+  `fe.construir()` y a `fe.columnas_modelo()`; las 1.280 variables del log salen
+  de ahí.
+- **La familia `Finiciomora` tira PSI absurdos todos los meses** (12,1 y 7,6 en
+  202004; 2,35 y 1,80 en 202003), porque son fechas crudas que se corren con el
+  calendario. Es un falso positivo conocido, que ensucia las alertas de verdad:
+  hay que aplicarle `RESTAR_MODA` como al resto de las fechas (§14.5).
+- **El veto por salud no mira la deriva de la probabilidad**, y por eso es ciego a
+  `E2_estatico`, que manda un top-k congelado y no puede cambiar cuántos manda
+  (§14.4). Decidido y no hecho: decisión 20.
 - **La VM se apaga sola, y no es un error.** El programa `memcpu` de la cátedra
   (`/home/ds/machina/`) la apaga cuando se cumplen **las tres cosas juntas**: CPU
   bajo 10% por más de 15 min, sin actividad de escritorio por más de 30 min, y
@@ -654,3 +665,183 @@ Si preguntan si usamos Optuna: sí, 100 trials con métrica de ganancia y varias
 semillas, y **la respuesta fue que el default ya estaba bien**. Eso no es un
 experimento fallido; es el experimento haciendo su trabajo. Lo que sí sería un error
 es haber corrido Optuna y adoptar el ganador sin preguntarse dónde ganó.
+
+---
+
+## 14. Ensayo general: los seis meses de 2020 corridos como el jueves
+
+Antes de la entrega corrimos el pipeline de punta a punta sobre 202004, 202005 y
+202006, uno por uno, con el comando del README (`uv run run.py <mes>`), sin tocar
+nada entre mes y mes. Con los tres de la §10 quedan **seis meses encadenados**:
+202001 a 202006. Es el ensayo de la corrida en vivo.
+
+### 14.1 Los tiempos: el límite de 15 minutos no es un problema
+
+| mes | ingesta | calidad pre | FE | calidad post | score | lag | dashboard | **total** | % del presupuesto |
+|---|---|---|---|---|---|---|---|---|---|
+| 202001 | 1,5 | 0,0 | 38,4 | 0,0 | **339,3** | 0,0 | 0,4 | **379,2 s** | 42% |
+| 202002 | 2,2 | 0,9 | 50,7 | 0,5 | 190,9 | 0,0 | 0,1 | 245,4 s | 27% |
+| 202003 | 1,4 | 0,5 | 40,2 | 0,5 | 186,9 | 0,3 | 0,1 | 229,9 s | 26% |
+| 202004 | 2,1 | 1,8 | 36,7 | 0,5 | 160,7 | 0,4 | 0,3 | 202,2 s | 22% |
+| 202005 | 2,2 | 0,4 | 33,6 | 0,4 | 160,7 | 0,3 | 0,1 | 197,6 s | 22% |
+| 202006 | 1,8 | 0,3 | 33,7 | 0,4 | 179,1 | 0,3 | 0,1 | 215,6 s | 24% |
+
+El peor mes es el primero: **379 s, el 42% de los 900**. Se explica solo — 202001
+entrena las dos estrategias (E1 tarda 161 s, E2 otros 166 s porque no existía
+todavía), y de ahí en adelante E2 ya está congelada y no se vuelve a entrenar. En
+régimen el mes cuesta **200–215 s**, o sea **un margen de 4 veces**.
+
+El reloj de pared coincide con lo que mide el pipeline (203 / 198 / 217 s contra
+202 / 198 / 216 s), así que el número del log no se está comiendo nada.
+
+Dónde se va el tiempo: el 80% es `05_score`, y adentro de eso son las 5 semillas
+× 3 meses de entrenamiento. Si alguna vez hace falta margen, ahí está: bajar a 3
+semillas corta ~60 s. No hace falta.
+
+### 14.2 La regla de campeona, ejercitada de verdad — y le dio la razón el mes siguiente
+
+En la §10 la regla contestaba siempre *"no hay historial todavía"*: nunca se había
+ejercitado. Con seis meses encadenados se activaron **las tres ramas**:
+
+| mes | qué contestó | qué rama es |
+|---|---|---|
+| 202001–202003 | `no hay historial todavia` | arranque: manda el campeón por defecto |
+| 202004 | `solo 1 mes cerrado, hacen falta 2` | **espera**: hay datos, pero no suficientes |
+| 202005 | `E2_estatico gana por +2.0%, menos que el margen de 5%` | **margen**: empatar no destrona |
+| 202006 | `E2_estatico gana por +2.8%, menos que el margen de 5%` | margen otra vez |
+
+Y acá está lo que no esperábamos. Mirá la ganancia realizada de los cuatro meses
+que se cerraron:
+
+| mes | BAJA+2 reales | E1 ganancia | E1 % techo | E2 ganancia | E2 % techo | quién ganó |
+|---|---|---|---|---|---|---|
+| 202001 | 521 | 246.510.000 | 96% | 249.507.500 | 96% | E2 por 1,2% |
+| 202002 | **213** | 22.825.000 | **38%** | 25.107.500 | **44%** | E2 por 10,0% |
+| 202003 | 398 | 135.685.000 | 90% | 141.707.500 | 95% | E2 por 4,4% |
+| 202004 | 524 | 172.452.500 | 96% | 168.107.500 | 96% | **E1 por 2,6%** |
+
+E2 venía ganando tres meses seguidos. En 202005 su ventaja acumulada era +2,0%; en
+202006, +2,8%. Las dos veces la regla dijo que no alcanzaba y no se movió. **Y en
+202004 ganó E1**, con lo que la ventaja acumulada de E2 se desplomó a **+1,2%**.
+
+O sea: la ventaja que parecía crecer se dio vuelta al mes siguiente. Era ruido,
+exactamente lo que la §10 había medido. La regla anterior —*la que gana, manda*—
+habría coronado a E2 en 202005 y la habría vuelto a cambiar después. El margen del
+5% no es conservadurismo: es lo que impide perseguir la última cifra.
+
+### 14.3 El hallazgo nuevo: 202002 y lo que el corte deducido **no** puede hacer
+
+202002 es un mes raro y vale la pena entenderlo, porque es la clase de cosa que el
+jueves puede aparecer. Tuvo **213 BAJA+2 reales contra 521, 398 y 524 de sus
+vecinos**: menos de la mitad. Tiene sentido — BAJA+2 en 202002 significa estar en
+202002, estar en 202003 y **no estar en 202004**, o sea irse en abril de 2020, con
+el país cerrado. Los cierres de cuenta se frenaron.
+
+Qué le pasó al modelo ahí:
+
+| | 202001 | **202002** | 202003 | 202004 |
+|---|---|---|---|---|
+| enviados (E1) | 4.636 | 4.730 | 4.506 | 4.169 |
+| aciertos | 340 | **139** | 236 | 261 |
+| precisión | 7,3% | **2,9%** | 5,2% | 6,3% |
+| ganancia | 246,5 M | **22,8 M** | 135,7 M | 172,5 M |
+| % del techo | 96% | **38%** | 90% | 96% |
+
+El pipeline mandó la cantidad de siempre (4.730, el 3,2% de la cartera) a un mes
+que tenía menos de la mitad de gente para encontrar. La precisión cayó a 2,9%,
+apenas por encima del punto de equilibrio de 2,5%, y el mes terminó **positivo pero
+raspando**: 22,8 millones en vez de los 135–246 de sus vecinos.
+
+Lo importante es qué conclusión sacar, porque hay dos y sólo una es correcta:
+
+- **Incorrecta:** "el corte deducido falla cuando cambia la tasa base". El corte
+  hizo exactamente lo que promete — mandar mientras la probabilidad esperada supere
+  2,5% — y por eso el mes cerró en positivo en vez de en pérdida. Un top-k fijo
+  habría mandado 4.327 y también se habría equivocado.
+- **Correcta:** **ningún corte sobre la probabilidad puede arreglar esto**, porque
+  el modelo fue entrenado con 201909–201911 y predijo la tasa base de esos meses.
+  Que abril de 2020 tuviera 213 bajas en vez de 520 no es información disponible al
+  momento de puntuar: se sabe dos meses después, con las etiquetas. Lo único que se
+  puede hacer es **detectarlo cuando llega y decirlo**, y el reporte lo dice: la
+  columna `baja2_total` está al lado de la ganancia, así que un 38% del techo se lee
+  junto al 213 que lo explica.
+
+Esto es, además, un argumento a favor de la decisión 9 (§12.1) que no teníamos: el
+reentrenamiento mensual es lo que saca al modelo de la ventana vieja. Para 202004 ya
+entrena con [201911, 201912, 202001] y vuelve al 96% del techo.
+
+### 14.4 Dos límites del veto por salud que el ensayo dejó a la vista
+
+El veto no se disparó ni una vez, y está bien: la tasa de envío más alta de los seis
+meses fue **3,86%** (202006), muy lejos del tope del 12%, y el factor contra su
+propia historia fue 1,3 contra un límite de 2,0. En 2019 tampoco se habría disparado
+(§12). Es un freno de emergencia y la única evidencia de la falla que previene está
+en 2020 (§4).
+
+Pero corriéndolo seis meses seguidos aparecieron dos agujeros:
+
+**(a) El veto es estructuralmente ciego a `E2_estatico`.** E2 manda un top-k
+congelado: siempre 4.327 clientes, pase lo que pase. Entonces su tasa de envío es
+~2,9% todos los meses y el factor contra su historia es siempre ~1,0. **No existe un
+mes en el que E2 pueda ser vetada**, por construcción. Y sí se descalibró: en 202006
+su probabilidad media fue **0,0182 contra ~0,0045 de su propia historia, casi 4
+veces**, justo el mes del quiebre. La descalibración de un modelo congelado no se ve
+en cuántos manda, porque no puede cambiar cuántos manda: se ve en la probabilidad.
+
+**(b) El veto sólo mira mandar de más, no de menos.** En 202005 E1 mandó **2.610
+clientes, el 1,74% de la cartera**, un 43% menos que su propia mediana. Pasó en
+silencio. No está claro que sea un error —con corte por umbral, mandar menos es lo
+correcto si las probabilidades bajaron de verdad— y no se puede saber hasta que
+202005 se cierre en 202007. Pero merece al menos un aviso.
+
+El arreglo de los dos es el mismo y es chico: **vetar también por deriva de la
+probabilidad media** contra la historia de esa misma estrategia, en los dos
+sentidos. Queda como pendiente decidida, no hecha: cambia qué estrategia puede
+mandar en vivo y eso no se toca tres días antes sin discutirlo.
+
+### 14.5 El monitoreo detectó el quiebre de 2020 sin ver una sola etiqueta
+
+Esto es lo que más sirve para la pregunta de industrialización. El PSI mediano de
+las 30 variables más importantes, mes a mes:
+
+| mes | PSI mediano | variables sobre 0,25 |
+|---|---|---|
+| 202002 | 0,0046 | 2 |
+| 202003 | 0,0029 | 3 |
+| 202004 | 0,0187 | 2 |
+| 202005 | 0,0077 | 2 |
+| **202006** | **0,0811** | **14** |
+
+En 202006 el PSI mediano salta 10 veces y catorce variables cruzan el umbral, con
+valores de 12,8 en `ctarjeta_visa_transacciones_ratioavg3`, 12,4 en `mcuentas_saldo`
+y 12,4 en `mpasivos_margen`. La §3 encontró el derrumbe de 202006 **con las
+etiquetas en la mano, meses después**. El paso 04 lo vio **el mismo día, sin
+etiquetas**, mirando nada más que cómo se corrió la distribución de las variables.
+
+Eso es exactamente para lo que sirve: no te dice qué hacer, te dice *no te confíes
+de este mes*. Y por eso las alertas **no cortan** la corrida (decisión 11): si el
+pipeline se hubiera detenido por drift, se habría detenido en 202006, justo el mes
+en que más falta hacía mandar algo.
+
+Lo que **no** está arreglado: la familia `Finiciomora` tira PSI absurdos todos los
+meses (12,1 y 7,6 en 202004; 2,35 y 1,80 en 202003) porque son fechas crudas que se
+corren con el calendario. Es un falso positivo conocido: hay que aplicarle
+`RESTAR_MODA` como al resto de las fechas. Queda en Pendientes.
+
+### 14.6 El orquestador ya no deja a nadie con un traceback pelado
+
+Leyendo `run.py` para armar el guion del jueves salió que sólo atajaba
+`ErrorBloqueante`. Cualquier otra excepción —un bug nuestro, una columna que nunca
+vimos— salía como traza cruda: correcta, y completamente inútil para quien está
+mirando el reloj. Ahora el caso no previsto loguea la traza **y** dice que el csv
+sigue en `input/`, qué comando deshace lo que el paso dejó a medias
+(`tools/reiniciar.py`) y qué hacer si no hay tiempo de arreglarlo. Códigos de
+salida: 0 OK, 1 validación, 2 no previsto. Probado forzando un `KeyError` adentro
+de un paso.
+
+### Para el jueves
+
+Seis meses corridos en cadena, ninguno se cortó, el peor tardó 379 s de 900, y las
+seis recomendaciones están en `output/`. La regla de campeona se ejercitó en sus
+tres ramas y el mes siguiente le dio la razón. Lo que no sabemos hacer está escrito
+en 14.3 y 14.4, con el número que lo muestra.

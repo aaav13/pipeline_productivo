@@ -232,7 +232,9 @@ def elegir_campeon(periodo: int, salidas: dict) -> tuple:
     g = _ganancias_cerradas()
     if g.empty or int(g.n.min()) < config.MESES_PARA_CAMBIAR_CAMPEON:
         cerrados = 0 if g.empty else int(g.n.min())
-        return incumbente, f"solo {cerrados} meses cerrados, faltan {config.MESES_PARA_CAMBIAR_CAMPEON}", vetos
+        plural = "mes cerrado" if cerrados == 1 else "meses cerrados"
+        return incumbente, (f"solo {cerrados} {plural}, hacen falta "
+                            f"{config.MESES_PARA_CAMBIAR_CAMPEON} para dejar que los datos manden"), vetos
 
     g = g[g.estrategia.isin(sanos)]
     if g.empty:
