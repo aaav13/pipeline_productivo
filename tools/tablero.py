@@ -15,14 +15,14 @@ cualquiera del equipo, no una sola persona.
 
 Como se usa
 -----------
-En la VM, como usuario ds:
+En la VM, como usuario alejandro:
 
     uv run tools/tablero.py
 
 Escucha SOLO en 127.0.0.1, asi que no queda expuesto a internet. Para verlo
 desde la propia maquina hay que abrir un tunel SSH (en la terminal de uno):
 
-    gcloud compute ssh desktop-jr --zone northamerica-northeast2-b -- -L 8900:localhost:8900
+    gcloud compute ssh pipeline-vm --zone southamerica-east1-a -- -L 8900:localhost:8900
 
 y despues abrir http://localhost:8900 en el navegador.
 
@@ -921,7 +921,7 @@ def main() -> int:
         print("    uv run run.py <mes>")
         return 1
     print(f"Tablero en http://127.0.0.1:{PUERTO}  (solo local; para verlo desde tu maquina,")
-    print(f"abri un tunel:  gcloud compute ssh desktop-jr --zone northamerica-northeast2-b "
+    print(f"abri un tunel:  gcloud compute ssh pipeline-vm --zone southamerica-east1-a "
           f"-- -L {PUERTO}:localhost:{PUERTO})")
     print("Ctrl-C para cortarlo.")
     try:

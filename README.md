@@ -43,29 +43,40 @@ uv sync
 el tutor puede pedirle a cualquiera del grupo que arranque la corrida. No alcanza con
 que funcione: tiene que funcionar en manos de los tres.
 
+La VM es **`pipeline-vm`** (zona `southamerica-east1-a`, 8 vCPU, 64 GB), en el
+proyecto de Google Cloud de Alejandro. **Cobra mientras está prendida** (~USD 0,57 por
+hora): se prende para usarla y se apaga al terminar.
+
 Prender la máquina (tarda ~1 minuto; si ya está prendida, no pasa nada):
 
 ```bash
-gcloud compute instances start desktop-jr --zone northamerica-northeast2-b
+gcloud compute instances start pipeline-vm --zone southamerica-east1-a
 ```
 
-Entrar, y pasar al usuario `ds`, que es el dueño del proyecto:
+Entrar, y pasar al usuario `alejandro`, que es el dueño del proyecto (si entrás
+como `alejandro`, este paso no hace falta):
 
 ```bash
-gcloud compute ssh desktop-jr --zone northamerica-northeast2-b
+gcloud compute ssh pipeline-vm --zone southamerica-east1-a
 ```
 
 ```bash
-sudo -u ds -i
+sudo -u alejandro -i
 ```
 
-El `-i` no es un detalle: abre un shell de **login**, que es el único que tiene `uv`
-en el PATH (`uv` vive en `/home/ds/.local/bin`). Sin `-i` el comando no se encuentra.
+El `-i` no es un detalle: abre un shell de **login**, que es el que tiene `uv` en el
+PATH (`uv` vive en `/home/alejandro/.local/bin`). Sin `-i` el comando no se encuentra.
 
 Ya adentro, ir al proyecto y traer el código al día:
 
 ```bash
-cd /home/ds/pipeline_productivo && git pull && uv sync
+cd /home/alejandro/pipeline_productivo && git pull && uv sync
+```
+
+Al terminar, **apagarla**, desde tu terminal:
+
+```bash
+gcloud compute instances stop pipeline-vm --zone southamerica-east1-a
 ```
 
 Como los seis meses de 2020 ya están consumidos, para ensayar hay que devolver uno.
@@ -89,21 +100,25 @@ Tarda unos 3 minutos y el log va saliendo por pantalla. Rehacer un mes es seguro
 semillas son fijas y el sorteo del undersampling no depende del orden de las filas, así
 que sale **idéntico** a lo que ya estaba.
 
-Para ver el reporte hay que copiarlo a la compu propia. Ojo con un detalle que no es
-obvio: `/home/ds` es `drwxr-x---`, así que **tu usuario de la VM no puede leer ahí** y un
-`scp` directo contra esa ruta falla con *"No such file or directory"*, que además miente
-sobre el motivo. Hay que pasar por `/tmp`.
-
-Adentro de la VM:
+Para ver el reporte hay que copiarlo a la compu propia. En **tu** terminal (no en la VM;
+salí con `exit` o abrí otra pestaña), si entrás como `alejandro`:
 
 ```bash
-sudo cp /home/ds/pipeline_productivo/dashboards/reporte.html /tmp/ && sudo chmod 644 /tmp/reporte.html
+gcloud compute scp pipeline-vm:/home/alejandro/pipeline_productivo/dashboards/reporte.html ~/Desktop/ --zone southamerica-east1-a
 ```
 
-Y después, en **tu** terminal (no en la VM; salí con `exit` o abrí otra pestaña):
+Si entrás con **otro** usuario, ese `scp` directo falla con *"No such file or
+directory"* (que miente sobre el motivo: es que tu usuario no puede leer el home de
+otro). Hay que pasar por `/tmp`. Adentro de la VM:
 
 ```bash
-gcloud compute scp desktop-jr:/tmp/reporte.html ~/Desktop/ --zone northamerica-northeast2-b
+sudo cp /home/alejandro/pipeline_productivo/dashboards/reporte.html /tmp/ && sudo chmod 644 /tmp/reporte.html
+```
+
+y después, en tu terminal:
+
+```bash
+gcloud compute scp pipeline-vm:/tmp/reporte.html ~/Desktop/ --zone southamerica-east1-a
 ```
 
 Se abre con doble clic, es un html suelto sin dependencias. Lo mismo sirve para el csv
@@ -119,7 +134,7 @@ el csv, un botón, el log en vivo y el reporte— y por dentro llama al mismo `r
 **No reemplaza a la línea de comandos**: si el tablero falla, se corre a mano y no se
 pierde nada.
 
-En la VM, como `ds`:
+En la VM, como `alejandro`:
 
 ```bash
 uv run tools/tablero.py
@@ -129,10 +144,13 @@ Escucha **sólo en 127.0.0.1**, así que no queda expuesto a internet. Para verl
 la propia máquina hay que abrir un túnel, en **tu** terminal:
 
 ```bash
-gcloud compute ssh desktop-jr --zone northamerica-northeast2-b -- -N -L 8900:localhost:8900
+gcloud compute ssh pipeline-vm --zone southamerica-east1-a -- -N -L 8900:localhost:8900
 ```
 
 y abrir <http://localhost:8900>. Esa terminal queda ocupada mientras dure el túnel.
+
+Con VS Code y la extensión **Remote - SSH** conectada a la VM, el túnel no hace falta:
+en la pestaña *Ports* se agrega el `8900`.
 
 Subir por el navegador es **opcional**: los meses pesan ~80 MB y un `scp` a `input/`
 es más rápido. El tablero toma cualquier cosa que ya esté ahí.
@@ -152,8 +170,8 @@ mismo mes 202006, con los mismos datos y el mismo código, tardó
 media hora de presupuesto en vez de un cuarto, y con tres meses encadenados eso es
 la diferencia entre ir cómodo e ir contando los segundos.
 
-No hay que desactivarlo: son actualizaciones de seguridad de una máquina que no es
-nuestra. Lo que hay que hacer es **prender la VM unos diez minutos antes** y, si hay
+No hay que desactivarlo: son actualizaciones de seguridad, y el problema se arregla
+con paciencia. Lo que hay que hacer es **prender la VM unos diez minutos antes** y, si hay
 apuro, chequear que esté quieta:
 
 ```bash
@@ -176,9 +194,9 @@ prenderla, ya sin nada pendiente, y el mes tardó 199,4 s sin esperar nada. El
 chequeo de dos segundos de arriba te dice en cuál de los dos casos estás; es más
 confiable que la regla de los diez minutos.
 
-Si la máquina se apaga sola mientras tanto, **no es un error**: ver "Pendientes
-operativos" en [docs/hallazgos.md](docs/hallazgos.md). Se vuelve a prender con el primer
-comando y no se pierde nada.
+Las mediciones de esta sección y de [docs/hallazgos.md](docs/hallazgos.md) se hicieron en
+la VM de la cátedra que usó Manuel (`desktop-jr`), antes de pasar a `pipeline-vm`. Las dos
+tienen 8 núcleos; los tiempos de `pipeline-vm` se vuelven a medir en el ensayo.
 
 ### Si algo sale mal
 

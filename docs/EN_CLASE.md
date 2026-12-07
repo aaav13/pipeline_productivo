@@ -3,7 +3,12 @@
 Una hoja para seguir sin pensar. Todo esto está explicado y justificado en el
 [README](../README.md); acá sólo está el orden.
 
-Los comandos que empiezan con `gcloud` se corren **en tu Mac**. Nada se edita en la VM.
+Los comandos que empiezan con `gcloud` se corren **en tu compu** (terminal de VS Code,
+PowerShell o la de la Mac). Nada se edita en la VM.
+
+La VM es `pipeline-vm` (zona `southamerica-east1-a`) y el proyecto vive en
+`/home/alejandro/pipeline_productivo`. **Cobra mientras está prendida**: al terminar,
+el último paso de esta hoja la apaga.
 
 ---
 
@@ -12,7 +17,7 @@ Los comandos que empiezan con `gcloud` se corren **en tu Mac**. Nada se edita en
 **1. Prender la VM.**
 
 ```bash
-gcloud compute instances start desktop-jr --zone northamerica-northeast2-b
+gcloud compute instances start pipeline-vm --zone southamerica-east1-a
 ```
 
 **2. Esperar un minuto y chequear que esté quieta.** Si Ubuntu está instalando
@@ -20,7 +25,7 @@ actualizaciones, el pipeline tarda el doble (448 s contra 203 s). No se desactiv
 se espera.
 
 ```bash
-gcloud compute ssh desktop-jr --zone northamerica-northeast2-b --command "pgrep -af 'unattended-upgrade|apt-get|dpkg|apt\.systemd' | grep -v 'unattended-upgrade-shutdown' || echo 'LIMPIO: nadie instalando'; uptime"
+gcloud compute ssh pipeline-vm --zone southamerica-east1-a --command "pgrep -af 'unattended-upgrade|apt-get|dpkg|apt\.systemd' | grep -v 'unattended-upgrade-shutdown' || echo 'LIMPIO: nadie instalando'; uptime"
 ```
 
 Si dice `LIMPIO` y el `load average` está por debajo de 1, seguí. Si lista
@@ -35,15 +40,18 @@ cuando no lo está. El `uptime` del final es el desempate: la carga no miente.
 **3. Traer el código y levantar el tablero.**
 
 ```bash
-gcloud compute ssh desktop-jr --zone northamerica-northeast2-b --command "sudo -u ds bash -lc 'cd ~/pipeline_productivo && git pull && setsid nohup uv run tools/tablero.py > /tmp/tablero.log 2>&1 < /dev/null &'"
+gcloud compute ssh pipeline-vm --zone southamerica-east1-a --command "sudo -u alejandro bash -lc 'cd ~/pipeline_productivo && git pull && setsid nohup uv run tools/tablero.py > /tmp/tablero.log 2>&1 < /dev/null &'"
 ```
 
 **4. Abrir el túnel.** Este comando **no devuelve el prompt**: queda ocupado
 mientras dure el túnel. Dejá esa pestaña abierta toda la clase.
 
 ```bash
-gcloud compute ssh desktop-jr --zone northamerica-northeast2-b -- -N -L 8900:localhost:8900
+gcloud compute ssh pipeline-vm --zone southamerica-east1-a -- -N -L 8900:localhost:8900
 ```
+
+(Con VS Code conectado a la VM por Remote - SSH, en vez del túnel: pestaña *Ports* →
+agregar `8900`.)
 
 **5. Abrir <http://localhost:8900> en el navegador.** Tiene que verse la tabla con
 los meses ya procesados.
@@ -53,7 +61,7 @@ y lo más fácil de olvidar: **202007 no se puede procesar si falta 202006 en la
 historia**, y el pipeline te lo dice recién cuando apretás el botón.
 
 ```bash
-gcloud compute ssh desktop-jr --zone northamerica-northeast2-b --command "sudo -u ds ls ~/pipeline_productivo/datos/historia/"
+gcloud compute ssh pipeline-vm --zone southamerica-east1-a --command "sudo -u alejandro ls /home/alejandro/pipeline_productivo/datos/historia/"
 ```
 
 Tienen que estar los doce meses de 2019 **y** 202001 a 202006. Si falta 202006,
@@ -69,7 +77,7 @@ Con eso, estás listo.
 Se hacen **de a uno y en orden**: 202007, después 202008, después 202009. Cada mes
 usa la historia de los anteriores, así que el orden no es opcional.
 
-**7. Bajar el csv a tu Mac** (donde sea, el Escritorio está bien).
+**7. Bajar el csv a tu compu** (donde sea, el Escritorio está bien).
 
 **8. Arrastrarlo a la zona de arriba del tablero.** Pesa ~80 MB, tarda un rato.
 Cuando termina, el mes aparece como *listo para procesar*.
@@ -90,6 +98,12 @@ Cada fila de la tabla tiene el link al csv de salida, y arriba está
 **Ver el reporte completo**. Desde el navegador se descargan con clic derecho →
 Guardar.
 
+**Apagar la VM** (cobra mientras está prendida):
+
+```bash
+gcloud compute instances stop pipeline-vm --zone southamerica-east1-a
+```
+
 ---
 
 ## Si el tablero falla
@@ -97,20 +111,18 @@ Guardar.
 El tablero es una cáscara sobre `run.py`. Lo mismo, tipeando:
 
 ```bash
-gcloud compute ssh desktop-jr --zone northamerica-northeast2-b --command "sudo -u ds bash -lc 'cd ~/pipeline_productivo && cp /tmp/202007.csv input/ && uv run run.py 202007'"
+gcloud compute ssh pipeline-vm --zone southamerica-east1-a --command "sudo -u alejandro bash -lc 'cd ~/pipeline_productivo && cp /tmp/202007.csv input/ && uv run run.py 202007'"
 ```
 
 (primero hay que subir el csv a `/tmp` de la VM:
-`gcloud compute scp ~/Desktop/202007.csv desktop-jr:/tmp/ --zone northamerica-northeast2-b`)
+`gcloud compute scp ~/Desktop/202007.csv pipeline-vm:/tmp/ --zone southamerica-east1-a`)
 
 **No se pierde nada por no usar el tablero.** Es el mismo código.
 
 ## Cosas que no son errores
 
-- **La VM se apaga sola.** Es el watchdog de la cátedra: si la máquina está quieta
-  un rato largo, la apaga. Se prende con el paso 1 y no se pierde nada.
-- **Entrás a <http://localhost:8900> y no hay nada.** Casi siempre es lo de arriba:
-  la VM se apagó y se llevó puesto el tablero. Se reconoce en la terminal del túnel,
+- **Entrás a <http://localhost:8900> y no hay nada.** Casi siempre es que la VM
+  está apagada (alguien la apagó, o nunca se prendió) y se llevó puesto el tablero. Se reconoce en la terminal del túnel,
   que dice `connection refused` o `External IP address was not found`. La IP externa
   cambia cada vez que se prende, pero no importa: ningún comando de esta hoja la usa.
   Arrancá de nuevo desde el paso 1 (prender, levantar tablero, túnel) y la historia
