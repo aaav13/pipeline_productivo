@@ -13,10 +13,15 @@ mes anterior.
              0,10 = se movio algo, 0,25 = se movio mucho.
   missings   cuanto se vacio la variable.
 
-Corta la corrida solo si una variable top quedo COMPLETAMENTE vacia: ahi la
-recomendacion no es confiable y es mejor frenar. El drift, por grande que
-sea, avisa pero no frena: en 2020 el mundo se movio de verdad y frenar
-hubiera sido el error (docs/hallazgos.md §1).
+Corta la corrida solo si MAS DE LA MITAD de las variables top quedo
+completamente vacia: ahi el archivo esta roto y la recomendacion no es
+confiable. Unas pocas vacias solo avisan: LightGBM puntua igual con vacios, y
+pasa de verdad cuando la columna origen llega apagada varios meses seguidos
+(en 202006 ctarjeta_visa_transacciones vale 0 para todos, y dos meses despues
+su razon contra el promedio de 3 meses es 0/0 para todos). Cortar ahi dejaba
+el mes sin recomendacion (DECISIONES 30). El drift, por grande que sea, avisa
+pero no frena: en 2020 el mundo se movio de verdad y frenar hubiera sido el
+error (docs/hallazgos.md §1).
 
 Owner: (completar)
 """
@@ -33,6 +38,7 @@ log = logging.getLogger("pipeline")
 
 TOP = 30
 PSI_AVISO, PSI_FUERTE = 0.10, 0.25
+MAX_VACIAS = 0.5          # corta si se vacia mas de esta fraccion de las variables top
 
 
 def psi(ref: np.ndarray, hoy: np.ndarray, cortes: int = 10) -> float:
@@ -98,10 +104,16 @@ def run(ctx: config.Contexto) -> None:
         elif np.isfinite(v) and v > PSI_FUERTE:
             movidas.append((c, v))
 
-    if vacias:
+    if len(vacias) > MAX_VACIAS * len(top):
         raise config.ErrorBloqueante(
-            f"Variables importantes completamente vacias en {ctx.periodo}: {vacias[:8]}. "
-            f"La recomendacion no seria confiable.")
+            f"{len(vacias)} de las {len(top)} variables importantes llegaron completamente vacias "
+            f"en {ctx.periodo} (ej: {vacias[:5]}). El archivo parece roto: la recomendacion no "
+            f"seria confiable.")
+    if vacias:
+        ctx.alertas.append(
+            f"{len(vacias)} variables importantes quedaron vacias en {ctx.periodo}: {vacias[:8]}. "
+            f"El modelo puntua igual, con menos informacion. Suele pasar cuando la columna "
+            f"origen llega apagada varios meses seguidos.")
 
     for c, v in sorted(movidas, key=lambda x: -x[1])[:8]:
         ctx.alertas.append(f"PSI alto en '{c}': {v:.2f} contra {anterior} (umbral {PSI_FUERTE}).")
