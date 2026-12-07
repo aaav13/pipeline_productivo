@@ -32,6 +32,28 @@ from .paso05_score import _clientes
 log = logging.getLogger("pipeline")
 
 
+def auc(prob: np.ndarray, paga: np.ndarray) -> float:
+    """AUC por rangos (Mann-Whitney). Sin sklearn, que no es dependencia.
+
+    Mide SOLO el orden: si agarras a los que se van antes que a los que se
+    quedan. No mira el corte. Por eso es el complemento de la ganancia, que
+    si lo mira: un modelo puede ordenar bien (AUC alto) y perder plata por
+    cortar mal, y es justo la distincion que hacia falta (hallazgos §3).
+
+    Los empates llevan rango promedio. No es un detalle: la mayoria de los
+    clientes tiene probabilidad casi cero, y sin promediarlos el AUC se infla.
+    """
+    n1 = int(paga.sum())
+    n0 = int(len(paga)) - n1
+    if n1 == 0 or n0 == 0:
+        return float("nan")
+    _, inv, cnt = np.unique(prob, return_inverse=True, return_counts=True)
+    fin = np.cumsum(cnt)
+    rangos = ((fin - cnt) + fin + 1) / 2.0        # rango promedio de cada grupo
+    suma = float(rangos[inv][paga].sum())
+    return (suma - n1 * (n1 + 1) / 2) / (n1 * n0)
+
+
 def run(ctx: config.Contexto) -> None:
     cerrado = config.menos(ctx.periodo, 2)      # el mes que recien ahora se puede evaluar
 
@@ -67,7 +89,11 @@ def run(ctx: config.Contexto) -> None:
 
     con.sql("CREATE TABLE IF NOT EXISTS ganancia ("
             "periodo INTEGER, estrategia VARCHAR, enviados INTEGER, aciertos INTEGER, "
-            "ganancia DOUBLE, techo DOUBLE, baja2_total INTEGER)")
+            "ganancia DOUBLE, techo DOUBLE, baja2_total INTEGER, auc DOUBLE)")
+    # Las bases de antes de que existiera el AUC no tienen la columna. Agregarla
+    # en vez de recrear la tabla: los meses ya cerrados no se vuelven a cerrar.
+    if "auc" not in {r[0] for r in con.sql("DESCRIBE ganancia").fetchall()}:
+        con.sql("ALTER TABLE ganancia ADD COLUMN auc DOUBLE")
     con.sql(f"DELETE FROM ganancia WHERE periodo = {cerrado}")
 
     filas = []
@@ -81,15 +107,18 @@ def run(ctx: config.Contexto) -> None:
         orden = np.argsort(-g.probabilidad.to_numpy(), kind="stable")
         techo = float(np.max(np.cumsum(np.where(paga[orden], config.GANANCIA_ACIERTO,
                                                 -config.COSTO_ESTIMULO))))
+        a = auc(g.probabilidad.to_numpy(), paga)
         filas.append({"periodo": cerrado, "estrategia": est, "enviados": int(env.sum()),
                       "aciertos": aciertos, "ganancia": float(gan), "techo": techo,
-                      "baja2_total": len(se_fue)})
-        log.info("   %-14s envio %6d, acerto %4d, gano %15s  (%3.0f%% del techo)",
+                      "baja2_total": len(se_fue), "auc": a})
+        log.info("   %-14s envio %6d, acerto %4d, gano %15s  (%3.0f%% del techo, AUC %.4f)",
                  est, int(env.sum()), aciertos, format(int(gan), ",d"),
-                 100 * gan / techo if techo else 0)
+                 100 * gan / techo if techo else 0, a)
 
     df = pd.DataFrame(filas)
-    con.sql("INSERT INTO ganancia SELECT * FROM df")
+    con.sql("INSERT INTO ganancia (periodo, estrategia, enviados, aciertos, "
+            "ganancia, techo, baja2_total, auc) SELECT periodo, estrategia, enviados, "
+            "aciertos, ganancia, techo, baja2_total, auc FROM df")
     con.close()
 
     ctx.resumen["mes_cerrado"] = cerrado
