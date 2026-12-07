@@ -206,12 +206,36 @@ def estado() -> dict:
 
 # ------------------------------------------------------------------ correr
 
+def _motivo_del_corte(mes: str) -> str:
+    """La ultima linea de ERROR del log de ese mes, o "" si no hay.
+
+    Un codigo de salida no explica nada: 1 quiere decir "termino mal" y se
+    acabo. El pipeline ya escribe el motivo exacto ("Falta 202105 en la
+    historia: no se puede procesar 202106 sin el mes anterior"), asi que lo
+    levantamos de ahi. Nadie deberia tener que abrir un log con la clase
+    esperando para enterarse de algo que el programa ya sabia.
+    """
+    try:
+        lineas = (config.LOGS / f"{mes}.log").read_text(
+            encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    # El log se acumula entre corridas: si no cortamos en el ultimo "Inicio",
+    # podriamos mostrar el error de un intento viejo ya corregido.
+    desde = max((i for i, l in enumerate(lineas) if "=== Inicio" in l), default=0)
+    for l in reversed(lineas[desde:]):
+        if "| ERROR" in l and "Corrida cortada" not in l:
+            return l.split("|", 2)[-1].strip()
+    return ""
+
+
 def _vigilar(p: subprocess.Popen, mes: str, t0: float) -> None:
     codigo = p.wait()
     with _candado:
         global _proceso, _mes_corriendo, _fin
         _proceso, _mes_corriendo = None, None
-        _fin = {"mes": mes, "codigo": codigo, "segundos": round(time.time() - t0, 1)}
+        _fin = {"mes": mes, "codigo": codigo, "segundos": round(time.time() - t0, 1),
+                "motivo": "" if codigo == 0 else _motivo_del_corte(mes)}
 
 
 def arrancar(mes: str) -> tuple:
@@ -301,7 +325,7 @@ class Mano(BaseHTTPRequestHandler):
                 pista = ""
                 if nombre.lower().startswith("churn_"):
                     pista = (" Ese es un archivo de SALIDA del pipeline, no de entrada: "
-                             "el de entrada es el mes crudo que entrega la catedra.")
+                             "el de entrada es el mes crudo, sin procesar.")
                 elif not nombre.lower().endswith(".csv"):
                     pista = " Ese archivo ni siquiera termina en .csv."
                 return self._responder(400, {"error":
@@ -312,8 +336,8 @@ class Mano(BaseHTTPRequestHandler):
                 return self._responder(409, {"error": f"Ya hay un input/{mes}.csv sin procesar."})
             if (config.BACKUP / f"{mes}.csv").exists():
                 return self._responder(409, {"error":
-                    f"{mes} ya fue procesado. La consigna dice que cada archivo se "
-                    f"procesa una sola vez; para rehacerlo: tools/reiniciar.py {mes} --si"})
+                    f"{mes} ya fue procesado. Cada archivo se procesa una sola "
+                    f"vez; para rehacerlo: tools/reiniciar.py {mes} --si"})
             n = int(self.headers.get("Content-Length", 0))
             if n <= 0:
                 return self._responder(400, {"error": "archivo vacio"})
@@ -457,8 +481,23 @@ pre { background:#111; color:#e8e8e8; padding:15px; border-radius:10px; overflow
       max-height:380px; font-size:12.5px; line-height:1.45; white-space:pre-wrap; margin:0 }
 .pildora { display:inline-block; padding:3px 10px; border-radius:20px; font-size:12px;
            background:rgba(128,128,128,.14); font-variant-numeric:tabular-nums }
-.barra { height:5px; background:var(--grilla); border-radius:3px; overflow:hidden; margin-top:12px; display:none }
-.barra i { display:block; height:100%; background:var(--s1); width:0; transition:width .2s }
+/* Medidor de subida. La pista es el mismo azul del relleno, mas claro: asi el
+   estado se lee de punta a punta de la barra y no solo donde llego. */
+.medidor { display:none; margin-top:12px; padding:13px 15px; border-radius:10px;
+           border:1px solid var(--linea); background:var(--sup) }
+.medidor.va { display:block }
+.mcab, .mpie { display:flex; justify-content:space-between; align-items:baseline; gap:14px }
+.mcab { font-size:13px; font-weight:600; margin-bottom:9px }
+.mcab span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.mpie { font-size:12px; color:var(--tinta2); margin-top:8px }
+.mpct, .mpie { font-variant-numeric:tabular-nums }
+.barra { height:8px; border-radius:99px; overflow:hidden;
+         background:color-mix(in srgb, var(--s1) 18%, transparent) }
+.barra i { display:block; height:100%; border-radius:99px; background:var(--s1);
+           width:0; transition:width .25s }
+.medidor.listo .barra i { background:var(--bien) }
+.medidor.listo .mpct { color:var(--subeBien) }
+.zona.bloqueada { opacity:.4; pointer-events:none }
 .fila { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
 .nota { font-size:12.5px; color:var(--tinta2); margin-top:8px }
 .ok{color:var(--subeBien)} .mal{color:var(--critico)} .aviso{color:var(--grave)}
@@ -481,7 +520,12 @@ si esto falla, se corre a mano y no se pierde nada.</p>
       <div class="titulo">Subir el archivo del mes</div>
       <div class="zona" id="zona">Arrastrá el <b>&lt;yyyymm&gt;.csv</b> acá, o hacé clic para elegirlo</div>
       <input type="file" id="archivo" accept=".csv" hidden>
-      <div class="barra" id="barra"><i id="progreso"></i></div>
+      <div class="medidor" id="medidor" role="progressbar"
+           aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="mcab"><span id="mnombre"></span><span class="mpct" id="mpct">0%</span></div>
+        <div class="barra"><i id="progreso"></i></div>
+        <div class="mpie"><span id="mbytes"></span><span id="mfalta"></span></div>
+      </div>
       <div id="msgSubida" class="nota"></div>
       <div class="nota">Tiene que llamarse con el mes y nada más: <code>202007.csv</code>.
         Pesa unos 80 MB, así que la subida tarda.</div>
@@ -498,7 +542,7 @@ si esto falla, se corre a mano y no se pierde nada.</p>
         <button class="primario" id="correr" disabled>Procesar</button>
         <span id="estadoCorrida" class="nota" style="margin-top:0"></span>
       </div>
-      <div class="nota">Tarda unos 3 minutos. El límite de la cátedra es
+      <div class="nota">Tarda unos 3 minutos. El límite es
         <span id="presupuesto">15</span> minutos por mes. Se procesa un mes por vez.</div>
     </div>
   </div>
@@ -554,6 +598,7 @@ si esto falla, se corre a mano y no se pierde nada.</p>
 <script>
 const $ = s => document.querySelector(s);
 let corriendo = null, desde = 0, t0 = null;
+let ultimo = {};                     // ultimo /estado, para chequear antes de subir
 
 // El navegador se come cualquier cosa entre < y > si entra por innerHTML. Los
 // mensajes del server hablan de <yyyymm>.csv, asi que sin esto se leia
@@ -586,8 +631,10 @@ function banda(e) {
                 + e.ultima.segundos + ' s. Ya podés subir el mes siguiente.';
   } else if (e.ultima) {
     b.className = 'banda rota';
-    t.innerHTML = '<b>' + texto(e.ultima.mes) + ' cortó con código ' + e.ultima.codigo
-                + '.</b> El csv sigue en input/ y el log dice qué pasó.';
+    t.innerHTML = '<b>' + texto(e.ultima.mes) + ' no se pudo procesar.</b> '
+                + (e.ultima.motivo ? texto(e.ultima.motivo) + ' '
+                                   : 'El log de abajo dice qué pasó. ')
+                + 'El csv sigue en input/, así que se corrige y se reintenta.';
   } else {
     b.className = 'banda';
     t.textContent = 'No hay nada pendiente. Arrastrá el csv del mes en el paso 1.';
@@ -674,6 +721,7 @@ const cr = (xs, mes, est) => xs.find(m => m.mes === mes && m.estrategia === est)
 
 async function traerEstado() {
   const e = await (await fetch('/estado')).json();
+  ultimo = e;
   orden = [...new Set((e.modelos || []).concat(e.corridas.map(c => ({estrategia: c.campeon})))
             .map(m => m.estrategia).filter(Boolean))].sort();
   $('#presupuesto').textContent = Math.round(e.presupuesto / 60);
@@ -718,7 +766,7 @@ async function traerEstado() {
     const u = e.ultima;
     if (u) $('#estadoCorrida').innerHTML = u.codigo === 0
       ? `<span class="ok">${u.mes} terminó bien en ${u.segundos} s.</span>`
-      : `<span class="mal">${u.mes} cortó con código ${u.codigo}.</span>`;
+      : `<span class="mal">${texto(u.motivo || 'no se pudo procesar; mirá el log de abajo')}</span>`;
   }
 }
 
@@ -736,29 +784,92 @@ $('#zona').ondrop = ev => { ev.preventDefault(); $('#zona').classList.remove('en
                             if (ev.dataTransfer.files[0]) subir(ev.dataTransfer.files[0]); };
 $('#archivo').onchange = ev => { if (ev.target.files[0]) subir(ev.target.files[0]); };
 
+const MES_CSV = /^\d{4}(0[1-9]|1[0-2])\.csv$/i;
+const mb  = b => (b / 1048576).toFixed(1).replace('.', ',') + ' MB';
+const seg = s => s >= 90 ? Math.round(s / 60) + ' min' : Math.max(1, Math.round(s)) + ' s';
+
+// Todo lo que se puede saber sin subir nada, se sabe ANTES de subir. El archivo
+// del mes pesa unos 80 MB y por el tunel eso es cerca de un minuto: hacer
+// esperar ese minuto para despues avisar que el nombre estaba mal es una
+// perdida de tiempo que el navegador puede evitar solo. El servidor igual
+// vuelve a chequear todo, porque un control que vive en el navegador no es un
+// control.
+function porQueNo(f) {
+  const n = f.name;
+  if (!/\.csv$/i.test(n)) return 'No se puede subir «' + n + '»: no es un .csv.';
+  if (!MES_CSV.test(n)) {
+    return 'No se puede subir «' + n + '»: el nombre tiene que ser el mes y nada '
+         + 'más, como 202007.csv.' + (/^churn_/i.test(n)
+         ? ' Ese es un archivo de salida del pipeline; el de entrada es el mes crudo.' : '');
+  }
+  const mes = n.slice(0, 6);
+  if (ultimo.corriendo)
+    return 'No se puede subir nada ahora: ' + ultimo.corriendo + ' se está procesando.';
+  if ((ultimo.procesados || []).includes(mes))
+    return 'No se puede subir «' + n + '»: ' + mes + ' ya fue procesado. '
+         + 'Cada mes se procesa una sola vez.';
+  if ((ultimo.enEspera || []).includes(mes))
+    return 'No se puede subir «' + n + '»: ' + mes + ' ya está subido, esperando el paso 2.';
+  return '';
+}
+
+let subiendo = false;
+
 function subir(f) {
+  if (subiendo) return;
+  $('#archivo').value = '';            // para poder reintentar el mismo archivo
+  const no = porQueNo(f);
+  if (no) { $('#medidor').className = 'medidor';
+            $('#msgSubida').innerHTML = '<span class="mal">' + texto(no) + '</span>';
+            return; }
+
+  subiendo = true;
+  const med = $('#medidor'), t0 = Date.now();
   $('#msgSubida').textContent = '';
-  $('#barra').style.display = 'block';
+  $('#zona').classList.add('bloqueada');
+  med.className = 'medidor va';
+  $('#mnombre').textContent = f.name;
+  $('#mpct').textContent = '0%';
+  $('#progreso').style.width = '0';
+  $('#mbytes').textContent = '0 MB de ' + mb(f.size);
+  $('#mfalta').textContent = 'empezando…';
+
+  const listo = () => { subiendo = false; $('#zona').classList.remove('bloqueada'); };
+
   const x = new XMLHttpRequest();
   x.open('POST', '/subir?nombre=' + encodeURIComponent(f.name));
   x.upload.onprogress = ev => {
-    if (ev.lengthComputable) {
-      const pct = ev.loaded / ev.total * 100;
-      $('#progreso').style.width = pct + '%';
-      $('#msgSubida').textContent = 'Subiendo ' + f.name + '… ' + Math.round(pct) + '% de '
-        + (f.size / 1048576).toFixed(0) + ' MB';
-    }
+    if (!ev.lengthComputable) return;
+    const pct = ev.loaded / ev.total * 100;
+    $('#progreso').style.width = pct + '%';
+    $('#mpct').textContent = pct.toFixed(0) + '%';
+    med.setAttribute('aria-valuenow', pct.toFixed(0));
+    $('#mbytes').textContent = mb(ev.loaded) + ' de ' + mb(ev.total);
+    const t = (Date.now() - t0) / 1000, v = ev.loaded / t;
+    $('#mfalta').textContent = (t < 1.5 || !v) ? 'calculando…'
+      : mb(v) + '/s · falta ' + seg((ev.total - ev.loaded) / v);
   };
   x.onload = () => {
-    $('#barra').style.display = 'none'; $('#progreso').style.width = '0';
+    listo();
     let r = {}; try { r = JSON.parse(x.responseText); } catch (e) {}
-    $('#msgSubida').innerHTML = x.status === 200
-      ? '<span class="ok">Quedó en input/' + texto(r.mes) + '.csv. Pasá al paso 2.</span>'
-      : '<span class="mal">' + texto(r.error || 'no se pudo subir') + '</span>';
+    if (x.status === 200) {
+      med.className = 'medidor va listo';
+      $('#progreso').style.width = '100%'; $('#mpct').textContent = '100%';
+      med.setAttribute('aria-valuenow', '100');
+      $('#mbytes').textContent = mb(f.size) + ' subidos';
+      $('#mfalta').textContent = 'en ' + seg((Date.now() - t0) / 1000);
+      $('#msgSubida').innerHTML = '<span class="ok">Quedó en input/' + texto(r.mes)
+                                + '.csv. Pasá al paso 2.</span>';
+    } else {
+      med.className = 'medidor';
+      $('#msgSubida').innerHTML = '<span class="mal">No se pudo subir: '
+                                + texto(r.error || 'el servidor lo rechazó') + '</span>';
+    }
     traerEstado();
   };
-  x.onerror = () => { $('#barra').style.display = 'none';
-                      $('#msgSubida').innerHTML = '<span class="mal">se cortó la subida</span>'; };
+  x.onerror = () => { listo(); med.className = 'medidor';
+                      $('#msgSubida').innerHTML = '<span class="mal">Se cortó la subida. '
+                                                + 'No quedó nada a medio subir.</span>'; };
   x.send(f);
 }
 
