@@ -107,8 +107,14 @@ gcloud compute ssh desktop-jr --zone northamerica-northeast2-b --command "sudo -
 
 ## Cosas que no son errores
 
-- **La VM se apaga sola.** Es el watchdog de la cátedra. Se prende con el paso 1 y
-  no se pierde nada.
+- **La VM se apaga sola.** Es el watchdog de la cátedra: si la máquina está quieta
+  un rato largo, la apaga. Se prende con el paso 1 y no se pierde nada.
+- **Entrás a <http://localhost:8900> y no hay nada.** Casi siempre es lo de arriba:
+  la VM se apagó y se llevó puesto el tablero. Se reconoce en la terminal del túnel,
+  que dice `connection refused` o `External IP address was not found`. La IP externa
+  cambia cada vez que se prende, pero no importa: ningún comando de esta hoja la usa.
+  Arrancá de nuevo desde el paso 1 (prender, levantar tablero, túnel) y la historia
+  procesada sigue intacta, porque vive en el disco, no en la memoria.
 - **El tablero dice que el puerto 8900 está ocupado.** Ya hay uno levantado. Se baja
   con `pkill -f tools/tablero.py` y se vuelve al paso 3.
 - **`reiniciar.py` deja el mes pendiente, no procesado.** Borra el parquet de la
