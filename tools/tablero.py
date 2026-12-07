@@ -72,25 +72,118 @@ def _meses_en(carpeta: Path) -> list:
     return sorted(p.stem for p in carpeta.glob("*.csv") if MES_VALIDO.match(p.stem))
 
 
-def _corridas() -> list:
-    """Lo que ya proceso el pipeline, leido de la base."""
+# Lo que el modelo CREE que va a ganar, con sus propias probabilidades. Se puede
+# calcular el mismo dia; la ganancia de verdad recien dos meses despues.
+_SQL_ESPERADA = """
+SELECT periodo, estrategia,
+       count(*) FILTER (WHERE enviar = 1)                         AS aEstimular,
+       sum(CASE WHEN enviar = 1
+                THEN probabilidad * {acierto} - (1 - probabilidad) * {costo}
+           END)                                                   AS gananciaEsperada
+FROM scores GROUP BY periodo, estrategia
+"""
+
+
+def _nn(v):
+    """None para los NaN y los NULL, que en JSON no existen."""
+    if v is None:
+        return None
     try:
-        import duckdb
-        if not config.DB.exists():
+        return None if v != v else v                        # NaN != NaN
+    except TypeError:
+        return v
+
+
+def _base():
+    """Abre la base para leer. Devuelve (con, tablas) o (None, set())."""
+    import duckdb
+    if not config.DB.exists():
+        return None, set()
+    con = duckdb.connect(str(config.DB), read_only=True)
+    return con, {r[0] for r in con.sql("SHOW TABLES").fetchall()}
+
+
+def _corridas() -> list:
+    """Un renglon por mes procesado, con lo que decidio y lo que gano.
+
+    Las columnas de verdad (aciertos, ganancia, AUC) vienen vacias hasta que el
+    mes se cierra, dos meses despues. Eso no es un hueco: es el problema.
+    """
+    try:
+        con, tablas = _base()
+        if con is None or "corridas" not in tablas:
+            if con:
+                con.close()
             return []
-        con = duckdb.connect(str(config.DB), read_only=True)
-        tablas = {r[0] for r in con.sql("SHOW TABLES").fetchall()}
-        if "corridas" not in tablas:
-            con.close()
-            return []
-        filas = con.sql("SELECT periodo, campeon, motivo, segundos, alertas "
-                        "FROM corridas ORDER BY periodo").fetchall()
+
+        esp = (_SQL_ESPERADA.format(acierto=config.GANANCIA_ACIERTO,
+                                    costo=config.COSTO_ESTIMULO)
+               if "scores" in tablas else "SELECT NULL periodo, NULL estrategia, "
+                                          "NULL aEstimular, NULL gananciaEsperada WHERE false")
+        # Una base de antes del AUC no tiene la columna. El tablero tiene que
+        # seguir abriendo: mostrar un guion es util, un error de binder no.
+        if "ganancia" in tablas:
+            cols = {r[0] for r in con.sql("DESCRIBE ganancia").fetchall()}
+            gan = ("SELECT periodo, estrategia, aciertos, ganancia, techo, "
+                   + ("auc" if "auc" in cols else "CAST(NULL AS DOUBLE) AS auc")
+                   + ", baja2_total FROM ganancia")
+        else:
+            gan = ("SELECT NULL periodo, NULL estrategia, NULL aciertos, NULL ganancia, "
+                   "NULL techo, NULL auc, NULL baja2_total WHERE false")
+
+        filas = con.sql(f"""
+            WITH e AS ({esp}), g AS ({gan})
+            SELECT c.periodo, c.campeon, c.motivo, c.segundos, c.alertas,
+                   e.aEstimular, e.gananciaEsperada,
+                   g.aciertos, g.ganancia, g.techo, g.auc, g.baja2_total
+            FROM corridas c
+            LEFT JOIN e ON e.periodo = c.periodo AND e.estrategia = c.campeon
+            LEFT JOIN g ON g.periodo = c.periodo AND g.estrategia = c.campeon
+            ORDER BY c.periodo
+        """).fetchall()
         con.close()
         return [{"mes": r[0], "campeon": r[1], "motivo": r[2],
-                 "segundos": round(r[3], 1), "alertas": r[4]} for r in filas]
+                 "segundos": round(r[3], 1), "alertas": r[4],
+                 "aEstimular": _nn(r[5]), "gananciaEsperada": _nn(r[6]),
+                 "aciertos": _nn(r[7]), "ganancia": _nn(r[8]),
+                 "pctTecho": (round(100 * r[8] / r[9]) if r[8] is not None and r[9] else None),
+                 "auc": _nn(r[10]), "baja2": _nn(r[11])} for r in filas]
     except Exception as e:                                  # noqa: BLE001
         return [{"mes": 0, "campeon": "—", "motivo": f"no se pudo leer la base: {e}",
                  "segundos": 0, "alertas": 0}]
+
+
+def _modelos() -> list:
+    """Todas las estrategias de cada mes cerrado, para compararlas.
+
+    El pipeline puntua con varias y manda una sola. Sin esta tabla no se puede
+    ver si la que no mando lo habria hecho mejor, que es de lo que vive la regla
+    campeon-retador.
+    """
+    try:
+        con, tablas = _base()
+        if con is None or "ganancia" not in tablas:
+            if con:
+                con.close()
+            return []
+        camp = ("SELECT periodo, campeon FROM corridas" if "corridas" in tablas
+                else "SELECT NULL periodo, NULL campeon WHERE false")
+        cols = {r[0] for r in con.sql("DESCRIBE ganancia").fetchall()}
+        sel_auc = "g.auc" if "auc" in cols else "CAST(NULL AS DOUBLE)"
+        filas = con.sql(f"""
+            SELECT g.periodo, g.estrategia, g.enviados, g.aciertos, g.ganancia,
+                   g.techo, {sel_auc}, g.baja2_total,
+                   (c.campeon = g.estrategia) AS mando
+            FROM ganancia g LEFT JOIN ({camp}) c ON c.periodo = g.periodo
+            ORDER BY g.periodo, g.ganancia DESC
+        """).fetchall()
+        con.close()
+        return [{"mes": r[0], "estrategia": r[1], "enviados": r[2], "aciertos": r[3],
+                 "ganancia": _nn(r[4]),
+                 "pctTecho": (round(100 * r[4] / r[5]) if r[4] is not None and r[5] else None),
+                 "auc": _nn(r[6]), "baja2": r[7], "mando": bool(r[8])} for r in filas]
+    except Exception:                                       # noqa: BLE001
+        return []
 
 
 def estado() -> dict:
@@ -102,6 +195,7 @@ def estado() -> dict:
         "enEspera": _meses_en(config.INPUT),
         "procesados": _meses_en(config.BACKUP),
         "corridas": _corridas(),
+        "modelos": _modelos(),
         "corriendo": corriendo,
         "ultima": fin,
         "hayReporte": rep.exists(),
@@ -204,9 +298,15 @@ class Mano(BaseHTTPRequestHandler):
             nombre = q.get("nombre", [""])[0]
             mes = nombre[:-4] if nombre.lower().endswith(".csv") else ""
             if not MES_VALIDO.match(mes):
+                pista = ""
+                if nombre.lower().startswith("churn_"):
+                    pista = (" Ese es un archivo de SALIDA del pipeline, no de entrada: "
+                             "el de entrada es el mes crudo que entrega la catedra.")
+                elif not nombre.lower().endswith(".csv"):
+                    pista = " Ese archivo ni siquiera termina en .csv."
                 return self._responder(400, {"error":
-                    f"El archivo tiene que llamarse <yyyymm>.csv, no '{nombre}'. "
-                    f"Lo pide la consigna y paso01 lo valida igual."})
+                    f"El nombre tiene que ser el mes y nada mas, como 202007.csv. "
+                    f"Este se llama '{nombre}'.{pista}"})
             destino = config.INPUT / f"{mes}.csv"
             if destino.exists():
                 return self._responder(409, {"error": f"Ya hay un input/{mes}.csv sin procesar."})
@@ -244,57 +344,92 @@ class Mano(BaseHTTPRequestHandler):
 
 PAGINA = r"""<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pipeline de churn</title>
 <style>
- :root { --tinta:#1a1a1a; --gris:#666; --linea:#e0e0e0; --ok:#1a7f37; --mal:#b3261e; --aviso:#9a6700; }
+ :root { --tinta:#1a1a1a; --gris:#666; --linea:#e0e0e0; --ok:#1a7f37; --mal:#b3261e;
+         --aviso:#9a6700; --suave:#f7f7f8; }
  * { box-sizing:border-box }
  body { font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
-        color:var(--tinta); margin:0; padding:28px; max-width:980px }
+        color:var(--tinta); margin:0; padding:28px; max-width:1060px }
  h1 { font-size:21px; margin:0 0 4px }
- .sub { color:var(--gris); margin:0 0 24px; font-size:13px }
- .caja { border:1px solid var(--linea); border-radius:10px; padding:18px; margin-bottom:18px }
- .zona { border:2px dashed #c5c5c5; border-radius:10px; padding:30px; text-align:center;
+ .sub { color:var(--gris); margin:0 0 20px; font-size:13px }
+ .caja { border:1px solid var(--linea); border-radius:10px; padding:18px; margin-bottom:16px }
+ .paso { display:flex; gap:14px; align-items:flex-start }
+ .num { flex:0 0 26px; height:26px; border-radius:50%; background:var(--tinta); color:#fff;
+        font-size:13px; font-weight:600; display:flex; align-items:center; justify-content:center }
+ .paso.dormido { opacity:.45 }
+ .paso.dormido .num { background:#bbb }
+ .cuerpo { flex:1; min-width:0 }
+ .titulo { font-weight:600; margin-bottom:8px }
+ .banda { border-radius:10px; padding:16px 18px; margin-bottom:18px; font-size:16px;
+          background:var(--suave); border:1px solid var(--linea) }
+ .banda b { font-size:17px }
+ .banda.activa { background:#f0f7ff; border-color:#b6d4fe }
+ .banda.corriendo { background:#fff8e6; border-color:#ffe08a }
+ .banda.lista { background:#eefaf0; border-color:#aadfb8 }
+ .zona { border:2px dashed #c5c5c5; border-radius:10px; padding:26px; text-align:center;
          color:var(--gris); cursor:pointer; transition:.15s }
  .zona:hover, .zona.encima { border-color:#7a7a7a; background:#fafafa; color:var(--tinta) }
- button { font:inherit; padding:9px 18px; border-radius:7px; border:1px solid var(--linea);
+ button { font:inherit; padding:10px 20px; border-radius:7px; border:1px solid var(--linea);
           background:#fff; cursor:pointer }
- button.primario { background:var(--tinta); color:#fff; border-color:var(--tinta) }
- button:disabled { opacity:.45; cursor:not-allowed }
+ button.primario { background:var(--tinta); color:#fff; border-color:var(--tinta); font-weight:600 }
+ button:disabled { opacity:.4; cursor:not-allowed }
  table { border-collapse:collapse; width:100%; font-size:13px }
  th,td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--linea); vertical-align:top }
- th { color:var(--gris); font-weight:600 }
+ th { color:var(--gris); font-weight:600; white-space:nowrap }
+ td.num2, th.num2 { text-align:right; font-variant-numeric:tabular-nums }
+ tr.campeona td { background:#fbfbfc }
  pre { background:#1a1a1a; color:#e8e8e8; padding:14px; border-radius:8px; overflow:auto;
-       max-height:400px; font-size:12.5px; line-height:1.45; white-space:pre-wrap; margin:0 }
+       max-height:380px; font-size:12.5px; line-height:1.45; white-space:pre-wrap; margin:0 }
  .pildora { display:inline-block; padding:2px 9px; border-radius:20px; font-size:12px; background:#f0f0f0 }
  .ok{color:var(--ok)} .mal{color:var(--mal)} .aviso{color:var(--aviso)}
+ .falta { color:#aaa; cursor:help; border-bottom:1px dotted #ccc }
  .barra { height:5px; background:#eee; border-radius:3px; overflow:hidden; margin-top:12px; display:none }
  .barra i { display:block; height:100%; background:var(--tinta); width:0; transition:width .2s }
  .fila { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
  a { color:#0a58ca }
- .nota { font-size:12.5px; color:var(--gris); margin-top:10px }
+ .nota { font-size:12.5px; color:var(--gris); margin-top:8px }
+ .porque { font-size:12px; color:var(--gris); margin-top:2px; max-width:420px }
+ .mando { font-size:11px; background:var(--tinta); color:#fff; border-radius:4px;
+          padding:1px 6px; margin-left:6px; vertical-align:1px }
 </style></head><body>
 
 <h1>Pipeline de churn</h1>
-<p class="sub">Hace lo mismo que <code>cp &lt;mes&gt;.csv input/ &amp;&amp; uv run run.py &lt;mes&gt;</code>.
-Si esto falla, se corre a mano y no se pierde nada.</p>
+<p class="sub">Entra el csv de un mes, sale la lista de clientes a estimular.
+Hace lo mismo que <code>cp &lt;mes&gt;.csv input/ &amp;&amp; uv run run.py &lt;mes&gt;</code>:
+si esto falla, se corre a mano y no se pierde nada.</p>
+
+<div class="banda" id="banda">Cargando…</div>
 
 <div class="caja">
-  <div class="zona" id="zona">Arrastrá el <b>&lt;yyyymm&gt;.csv</b> acá, o hacé clic para elegirlo</div>
-  <input type="file" id="archivo" accept=".csv" hidden>
-  <div class="barra" id="barra"><i id="progreso"></i></div>
-  <div id="msgSubida" class="nota"></div>
+  <div class="paso" id="paso1">
+    <div class="num">1</div>
+    <div class="cuerpo">
+      <div class="titulo">Subir el archivo del mes</div>
+      <div class="zona" id="zona">Arrastrá el <b>&lt;yyyymm&gt;.csv</b> acá, o hacé clic para elegirlo</div>
+      <input type="file" id="archivo" accept=".csv" hidden>
+      <div class="barra" id="barra"><i id="progreso"></i></div>
+      <div id="msgSubida" class="nota"></div>
+      <div class="nota">Tiene que llamarse con el mes y nada más: <code>202007.csv</code>.
+        Pesa unos 80 MB, así que la subida tarda.</div>
+    </div>
+  </div>
 </div>
 
 <div class="caja">
-  <div class="fila">
-    <b>Meses listos para procesar:</b> <span id="espera">—</span>
+  <div class="paso" id="paso2">
+    <div class="num">2</div>
+    <div class="cuerpo">
+      <div class="titulo">Procesarlo</div>
+      <div class="fila">
+        <button class="primario" id="correr" disabled>Procesar</button>
+        <span id="estadoCorrida" class="nota" style="margin-top:0"></span>
+      </div>
+      <div class="nota">Tarda unos 3 minutos. El límite de la cátedra es
+        <span id="presupuesto">15</span> minutos por mes. Se procesa un mes por vez.</div>
+    </div>
   </div>
-  <div class="fila" style="margin-top:14px">
-    <button class="primario" id="correr" disabled>Procesar</button>
-    <span id="estadoCorrida" class="nota"></span>
-  </div>
-  <div class="nota">Tarda unos 3 minutos. El límite de la cátedra es
-    <span id="presupuesto">15</span> minutos por mes.</div>
 </div>
 
 <div class="caja" id="cajaLog" style="display:none">
@@ -305,34 +440,110 @@ Si esto falla, se corre a mano y no se pierde nada.</p>
 </div>
 
 <div class="caja">
-  <div class="fila" style="justify-content:space-between; margin-bottom:12px">
-    <b>Meses procesados</b>
+  <div class="fila" style="justify-content:space-between; margin-bottom:4px">
+    <b>Lo que el pipeline decidió cada mes</b>
     <span><a href="/reporte" target="_blank">Ver el reporte completo</a>
-      <span class="nota" id="reporteAl"></span></span>
+      <span class="nota" id="reporteAl" style="margin-top:0"></span></span>
   </div>
-  <table><thead><tr><th>mes</th><th>campeona</th><th>por qué</th><th>seg</th>
-    <th>alertas</th><th>salida</th></tr></thead><tbody id="tabla"></tbody></table>
+  <div class="nota" style="margin-bottom:10px">La ganancia esperada es la que el modelo
+    cree que va a hacer, con sus propias probabilidades. No es plata contada.</div>
+  <table><thead><tr>
+    <th>mes</th><th>modelo que mandó</th>
+    <th class="num2">a estimular</th><th class="num2">ganancia esperada</th>
+    <th class="num2">seg</th><th class="num2">alertas</th><th>salida</th>
+  </tr></thead><tbody id="tabla"></tbody></table>
+</div>
+
+<div class="caja">
+  <b>Lo que pasó de verdad</b>
+  <div class="nota" style="margin-bottom:10px">Un mes recién se puede corregir dos meses
+    después, cuando se sabe quién se fue. Por eso los últimos dos no están acá todavía.
+    Se evalúan <b>todos</b> los modelos, no sólo el que mandó: así se sabe si el otro
+    hubiera ganado más.</div>
+  <table><thead><tr>
+    <th>mes</th><th>modelo</th>
+    <th class="num2">BAJA+2 reales</th><th class="num2">estimulados</th>
+    <th class="num2">aciertos</th><th class="num2">ganancia real</th>
+    <th class="num2">AUC</th><th class="num2">% del techo</th>
+  </tr></thead><tbody id="tablaModelos"></tbody></table>
+  <div class="nota"><b>AUC</b> mide sólo el orden: si pone adelante a los que se van.
+    <b>% del techo</b> mide el corte: cuánto de lo que ese mismo orden permitía se
+    llegó a cobrar. Un modelo puede ordenar bien y perder plata por cortar mal.</div>
 </div>
 
 <script>
 const $ = s => document.querySelector(s);
-let corriendo = null, desde = 0, t0 = null, timerLog = null;
+let corriendo = null, desde = 0, t0 = null;
+
+const plata = v => v == null ? null
+  : '$ ' + (v / 1e6).toFixed(1).replace('.', ',') + ' M';
+const miles = v => v == null ? null : v.toLocaleString('es-AR');
+const falta = por => '<span class="falta" title="' + por + '">falta</span>';
+// El navegador se come cualquier cosa entre < y > si entra por innerHTML. Los
+// mensajes del server hablan de <yyyymm>.csv, asi que sin esto el usuario leia
+// "El archivo tiene que llamarse .csv", que no quiere decir nada.
+const texto = s => String(s == null ? '' : s)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const oNo = (v, por) => v == null ? falta(por) : v;
+
+function banda(e) {
+  const b = $('#banda');
+  if (e.corriendo) {
+    b.className = 'banda corriendo';
+    b.innerHTML = 'Procesando <b>' + e.corriendo + '</b>. Tarda unos 3 minutos; '
+                + 'el log de abajo se actualiza solo.';
+  } else if (e.enEspera.length) {
+    b.className = 'banda lista';
+    b.innerHTML = '<b>' + e.enEspera[0] + '</b> está listo para procesar. '
+                + 'Apretá el botón del paso 2.';
+  } else if (e.ultima && e.ultima.codigo === 0) {
+    b.className = 'banda activa';
+    b.innerHTML = '<b>' + e.ultima.mes + '</b> terminó bien en ' + e.ultima.segundos + ' s. '
+                + 'Ya podés subir el mes siguiente.';
+  } else if (e.ultima) {
+    b.className = 'banda';
+    b.innerHTML = '<b class="mal">' + e.ultima.mes + ' cortó con código '
+                + e.ultima.codigo + '.</b> El csv sigue en input/ y el log dice qué pasó.';
+  } else {
+    b.className = 'banda';
+    b.innerHTML = 'No hay nada pendiente. Arrastrá el csv del mes en el paso 1.';
+  }
+  $('#paso1').className = 'paso' + (e.corriendo ? ' dormido' : '');
+  $('#paso2').className = 'paso' + (e.enEspera.length || e.corriendo ? '' : ' dormido');
+}
 
 async function traerEstado() {
   const e = await (await fetch('/estado')).json();
   $('#presupuesto').textContent = Math.round(e.presupuesto / 60);
-  $('#espera').textContent = e.enEspera.length ? e.enEspera.join(', ') : 'ninguno';
   $('#correr').disabled = !e.enEspera.length || !!e.corriendo;
   $('#correr').textContent = e.enEspera.length ? 'Procesar ' + e.enEspera[0] : 'Procesar';
   $('#reporteAl').textContent = e.reporteAl ? '(actualizado ' + e.reporteAl + ')' : '';
+  banda(e);
 
   $('#tabla').innerHTML = e.corridas.map(c => `<tr>
-     <td>${c.mes}</td><td>${c.campeon}</td>
-     <td style="max-width:380px">${c.motivo}</td>
-     <td>${c.segundos}</td>
-     <td>${c.alertas ? '<span class="aviso">' + c.alertas + '</span>' : '0'}</td>
+     <td><b>${c.mes}</b></td>
+     <td>${texto(c.campeon)}<div class="porque">${texto(c.motivo)}</div></td>
+     <td class="num2">${oNo(miles(c.aEstimular), 'no quedan scores de ese mes en la base')}</td>
+     <td class="num2">${oNo(plata(c.gananciaEsperada), 'no quedan scores de ese mes en la base')}</td>
+     <td class="num2">${c.segundos}</td>
+     <td class="num2">${c.alertas ? '<span class="aviso">' + c.alertas + '</span>' : '0'}</td>
      <td><a href="/salida?mes=${c.mes}">csv</a></td></tr>`).join('')
-     || '<tr><td colspan="6" class="nota">Todavía no se procesó ningún mes.</td></tr>';
+     || '<tr><td colspan="7" class="nota">Todavía no se procesó ningún mes.</td></tr>';
+
+  const sinCerrar = 'todavía no se puede saber: hace falta que entren dos meses más';
+  $('#tablaModelos').innerHTML = (e.modelos || []).map(m => `<tr class="${m.mando ? 'campeona' : ''}">
+     <td><b>${m.mes}</b></td>
+     <td>${m.estrategia}${m.mando ? '<span class="mando">mandó</span>' : ''}</td>
+     <td class="num2">${miles(m.baja2)}</td>
+     <td class="num2">${miles(m.enviados)}</td>
+     <td class="num2">${miles(m.aciertos)}</td>
+     <td class="num2">${oNo(plata(m.ganancia), sinCerrar)}</td>
+     <td class="num2">${oNo(m.auc == null ? null : m.auc.toFixed(4),
+                            'se cerró antes de que el pipeline calculara AUC: tools/backfill_auc.py --si')}</td>
+     <td class="num2">${oNo(m.pctTecho == null ? null : m.pctTecho + '%', sinCerrar)}</td>
+     </tr>`).join('')
+     || '<tr><td colspan="8" class="nota">Ningún mes se cerró todavía. '
+      + 'Hacen falta tres meses seguidos para poder verificar el primero.</td></tr>';
 
   if (e.corriendo) {
     if (!corriendo) { corriendo = e.corriendo; t0 = Date.now(); desde = 0;
@@ -344,8 +555,7 @@ async function traerEstado() {
     const u = e.ultima;
     if (u) $('#estadoCorrida').innerHTML = u.codigo === 0
       ? `<span class="ok">${u.mes} terminó bien en ${u.segundos} s.</span>`
-      : `<span class="mal">${u.mes} cortó con código ${u.codigo}.</span>
-         El csv sigue en input/. El log de arriba dice qué pasó.`;
+      : `<span class="mal">${u.mes} cortó con código ${u.codigo}.</span>`;
   }
 }
 
@@ -380,8 +590,8 @@ function subir(f) {
     $('#barra').style.display = 'none'; $('#progreso').style.width = '0';
     let r = {}; try { r = JSON.parse(x.responseText); } catch (e) {}
     $('#msgSubida').innerHTML = x.status === 200
-      ? '<span class="ok">Quedó en input/' + r.mes + '.csv.</span>'
-      : '<span class="mal">' + (r.error || 'no se pudo subir') + '</span>';
+      ? '<span class="ok">Quedó en input/' + r.mes + '.csv. Pasá al paso 2.</span>'
+      : '<span class="mal">' + texto(r.error || 'no se pudo subir') + '</span>';
     traerEstado();
   };
   x.onerror = () => { $('#barra').style.display = 'none';
@@ -393,13 +603,13 @@ $('#correr').onclick = async () => {
   $('#correr').disabled = true;
   const mes = $('#correr').textContent.replace('Procesar ', '').trim();
   const r = await (await fetch('/correr?mes=' + mes, {method: 'POST'})).json();
-  if (!r.ok) $('#estadoCorrida').innerHTML = '<span class="mal">' + r.mensaje + '</span>';
+  if (!r.ok) $('#estadoCorrida').innerHTML = '<span class="mal">' + texto(r.mensaje) + '</span>';
   traerEstado();
 };
 
 traerEstado();
 setInterval(traerEstado, 2000);
-timerLog = setInterval(() => { if (corriendo) traerLog(); }, 1000);
+setInterval(() => { if (corriendo) traerLog(); }, 1000);
 </script>
 </body></html>
 """
