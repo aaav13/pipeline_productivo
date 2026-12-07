@@ -89,12 +89,25 @@ Tarda unos 3 minutos y el log va saliendo por pantalla. Rehacer un mes es seguro
 semillas son fijas y el sorteo del undersampling no depende del orden de las filas, así
 que sale **idéntico** a lo que ya estaba.
 
-Para ver el reporte, copiarlo a la compu propia y abrirlo con doble clic (esto se corre
-en **tu** terminal, no adentro de la VM):
+Para ver el reporte hay que copiarlo a la compu propia. Ojo con un detalle que no es
+obvio: `/home/ds` es `drwxr-x---`, así que **tu usuario de la VM no puede leer ahí** y un
+`scp` directo contra esa ruta falla con *"No such file or directory"*, que además miente
+sobre el motivo. Hay que pasar por `/tmp`.
+
+Adentro de la VM:
 
 ```bash
-gcloud compute scp desktop-jr:/home/ds/pipeline_productivo/dashboards/reporte.html ~/Desktop/ --zone northamerica-northeast2-b
+sudo cp /home/ds/pipeline_productivo/dashboards/reporte.html /tmp/ && sudo chmod 644 /tmp/reporte.html
 ```
+
+Y después, en **tu** terminal (no en la VM; salí con `exit` o abrí otra pestaña):
+
+```bash
+gcloud compute scp desktop-jr:/tmp/reporte.html ~/Desktop/ --zone northamerica-northeast2-b
+```
+
+Se abre con doble clic, es un html suelto sin dependencias. Lo mismo sirve para el csv
+de salida, cambiando la ruta por `output/churn_202006.csv`.
 
 Si la máquina se apaga sola mientras tanto, **no es un error**: ver "Pendientes
 operativos" en [docs/hallazgos.md](docs/hallazgos.md). Se vuelve a prender con el primer
