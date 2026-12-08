@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline de churn · seguimiento</title>
+<style>
+:root { --tinta:#1f2328; --suave:#5b636d; --borde:#d8dde3; --fondo:#ffffff; --panel:#f6f8fa;
+        --e1:#2a6fdb; --e2:#d9822b; --verde:#2f8f5b; --amarillo:#c99400; --rojo:#c0392b; }
+* { box-sizing:border-box; }
+body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin:0; color:var(--tinta);
+       background:var(--fondo); font-size:15px; line-height:1.45; }
+header { position:sticky; top:0; z-index:5; background:var(--fondo); border-bottom:1px solid var(--borde);
+         padding:.7rem 1.2rem; display:flex; flex-wrap:wrap; gap:.8rem 1.5rem; align-items:center; }
+header h1 { font-size:1.05rem; margin:0; font-weight:600; }
+main { max-width:76rem; margin:0 auto; padding:1rem 1.2rem 3rem; }
+select, button { font:inherit; padding:.3rem .6rem; border:1px solid var(--borde); border-radius:6px; background:#fff; }
+button { cursor:pointer; }
+.tabs button.activo { background:var(--tinta); color:#fff; border-color:var(--tinta); }
+.chip { display:inline-block; padding:.15rem .6rem; border-radius:999px; font-size:.8rem; font-weight:600; }
+.chip.cerrado { background:#e3f1e8; color:var(--verde); }
+.chip.pendiente { background:#fdf3d7; color:#8a6500; }
+.chip.historia { background:#e9ecef; color:#5b636d; }
+.gris { background:#5b636d; }
+h2 { font-size:1.15rem; margin:2rem 0 .6rem; padding-bottom:.3rem; border-bottom:1px solid var(--borde); }
+h3 { font-size:.95rem; margin:1.4rem 0 .4rem; }
+.pregunta { color:var(--suave); font-size:.85rem; margin:-.2rem 0 .6rem; }
+.veredicto { border-radius:10px; padding:1rem 1.2rem; color:#fff; margin:.6rem 0 1rem; }
+.veredicto b { font-size:1.2rem; display:block; margin-bottom:.2rem; }
+.veredicto ul { margin:.4rem 0 0; padding-left:1.2rem; }
+.verde { background:var(--verde); } .amarillo { background:var(--amarillo); } .rojo { background:var(--rojo); }
+.kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(13rem, 1fr)); gap:.8rem; }
+.kpi { border:1px solid var(--borde); border-radius:8px; padding:.7rem .9rem; background:var(--panel); }
+.kpi .t { font-size:.8rem; color:var(--suave); }
+.kpi .v { font-size:1.45rem; font-weight:650; }
+.kpi .s { font-size:.8rem; color:var(--suave); }
+.grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(22rem, 1fr)); gap:1rem 1.5rem; }
+.caja { border:1px solid var(--borde); border-radius:8px; padding:.8rem 1rem; }
+table { border-collapse:collapse; font-size:.85rem; width:100%; }
+th, td { border-bottom:1px solid var(--borde); padding:.3rem .5rem; text-align:right; white-space:nowrap; }
+th { color:var(--suave); font-weight:600; } td:first-child, th:first-child { text-align:left; }
+.tabla { overflow-x:auto; }
+.nota { font-size:.82rem; color:var(--suave); }
+.malo { color:var(--rojo); font-weight:600; } .ojo { color:#8a6500; font-weight:600; } .bien { color:var(--verde); }
+.leyenda { font-size:.8rem; color:var(--suave); display:flex; gap:1rem; flex-wrap:wrap; }
+.leyenda i { display:inline-block; width:.8rem; height:.8rem; border-radius:2px; margin-right:.3rem; vertical-align:-1px; }
+svg { width:100%; height:auto; display:block; }
+svg text { font-size:14px; fill:var(--suave); }
+svg text.valor { font-size:13px; fill:var(--tinta); font-weight:600; }
+.vista { display:none; } .vista.activa { display:block; }
+ul.alertas { padding-left:1.2rem; font-size:.88rem; } ul.alertas li { margin:.2rem 0; }
+.calor td { text-align:center; font-variant-numeric:tabular-nums; }
+</style></head><body>
+
+<header>
+  <h1>Pipeline de churn · seguimiento</h1>
+  <div>
+    <button id="ant" title="Mes anterior">◀</button>
+    <select id="mes" aria-label="Mes"></select>
+    <button id="sig" title="Mes siguiente">▶</button>
+  </div>
+  <span id="chip"></span>
+  <div class="tabs">
+    <button data-vista="negocio" class="activo">Negocio</button>
+    <button data-vista="ds">Data scientist</button>
+  </div>
+</header>
+
+<main>
+<section id="negocio" class="vista activa">
+  <div id="veredicto"></div>
+  <div class="kpis" id="kpis"></div>
+
+  <h2>Resultado real del mes</h2>
+  <p class="pregunta">¿Cuánto ganamos de verdad? La clase de un mes se conoce dos meses después.</p>
+  <div id="real"></div>
+
+  <h2>Mes a mes</h2>
+  <div class="grid2">
+    <div class="caja"><h3>Clientes estimulados</h3><div id="g_envios"></div></div>
+    <div class="caja"><h3>Ganancia esperada contra realizada (millones)</h3><div id="g_ganancia"></div>
+      <div class="leyenda"><span><i style="background:#9fb7de"></i>esperada</span><span><i style="background:var(--e1)"></i>realizada</span></div></div>
+  </div>
+  <h2>La cartera, desde 2019</h2>
+  <p class="pregunta">¿Está cambiando la cartera? Incluye la historia de 2019, que no pasó por el pipeline pero es el punto de partida.</p>
+  <div class="caja"><h3>Clientes que se fueron de verdad (BAJA+2)</h3><div id="g_bajas"></div>
+    <p class="nota">Un cliente es BAJA+2 en un mes si sigue al mes siguiente y ya no está dos meses después. Los meses con <i>pend.</i> todavía no se conocen.</p></div>
+  <div class="caja" style="margin-top:1rem"><h3>Clientes en la cartera</h3><div id="g_clientes"></div></div>
+</section>
+
+<section id="ds" class="vista">
+  <h2>1 · ¿Entró bien el dato?</h2>
+  <p class="pregunta">El archivo del mes contra el del mes anterior.</p>
+  <div class="grid2">
+    <div class="caja" id="entrada"></div>
+    <div class="caja" id="entrada_cols"></div>
+  </div>
+
+  <h2>2 · ¿Se corrió la población?</h2>
+  <p class="pregunta">PSI de las variables más importantes contra el mes anterior. Arriba de 0,25 es un cambio fuerte.</p>
+  <div class="caja tabla" id="psi"></div>
+  <div class="grid2" style="margin-top:1rem">
+    <div class="caja"><h3>Distribución de la probabilidad de BAJA+2</h3><div id="g_hist"></div>
+      <p class="nota">Proporción de clientes por probabilidad, en escala logarítmica. La línea vertical es el corte (2,5%): a la derecha se estimula.</p></div>
+    <div class="caja"><h3>¿Las probabilidades son creíbles?</h3><div id="g_calib"></div>
+      <p class="nota">Probabilidad media que da cada estrategia contra la tasa real de BAJA+2, en los meses cerrados. Si la línea se separa de la tasa real, la estrategia está descalibrada y su corte de 2,5% deja de significar lo que dice.</p></div>
+  </div>
+
+  <h2>3 · ¿Ordena bien y cortamos donde convenía?</h2>
+  <div id="sin_cierre"></div>
+  <div class="grid2">
+    <div class="caja"><h3>Curva de ganancia del mes (millones)</h3><div id="g_curva"></div>
+      <p class="nota">Ganancia según a cuántos clientes se estimula, ordenados por probabilidad. ● el corte que usó cada estrategia, ◆ el mejor corte posible (el techo).</p></div>
+    <div class="caja"><h3>AUC por mes</h3><div id="g_auc"></div>
+      <p class="nota">Mide sólo el orden, no el corte: un modelo puede ordenar bien y perder plata por cortar mal.</p></div>
+  </div>
+  <h3>Las estrategias en este mes</h3>
+  <div class="tabla" id="tabla_est"></div>
+
+  <h2>4 · ¿Por qué manda esta estrategia?</h2>
+  <div class="caja" id="campeon"></div>
+
+  <h2>5 · Operación</h2>
+  <div class="grid2">
+    <div class="caja"><h3>Tiempo por mes (segundos)</h3><div id="g_tiempos"></div>
+</div>
+    <div class="caja"><h3>Alertas del mes</h3><ul class="alertas" id="alertas"></ul></div>
+  </div>
+</section>
+
+</main>
+
+<script>
+const R = /*__DATOS__*/null;
+const COL = {E1_reentrena:"#2a6fdb", E2_estatico:"#d9822b"};
+const col = e => COL[e] || "#777";
+const corto = e => e.split("_")[0];
+const n0 = v => v == null ? "—" : Math.round(v).toLocaleString("es-AR");
+const plata = v => v == null ? "—" : "$ " + Math.round(v).toLocaleString("es-AR");
+const mill = v => v == null ? "—" : "$ " + (v / 1e6).toLocaleString("es-AR", {maximumFractionDigits:1}) + " M";
+const pct = (v, d=1) => v == null ? "—" : (100 * v).toLocaleString("es-AR", {maximumFractionDigits:d}) + "%";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const $ = id => document.getElementById(id);
+
+// ------------------------------------------------------------ gráficos SVG
+// Escala con valores redondos: 0, 2.000, 4.000... en vez de 0, 1.623, 3.245.
+function escala(min, max, n=4) {
+  const crudo = (max - min) / n || 1, p = 10 ** Math.floor(Math.log10(crudo)), f = crudo / p;
+  const paso = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+  const a = Math.floor(min / paso) * paso, b = Math.ceil(max / paso) * paso, ticks = [];
+  for (let v = a; v <= b + paso / 2; v += paso) ticks.push(+v.toPrecision(12));
+  return {a, b, ticks};
+}
+
+function barras(el, etiquetas, series, o={}) {
+  const W = o.ancho || 460, H = o.alto || 230, m = {l:58, r:8, t:22, b:28};
+  const todos = series.flatMap(s => s.v.filter(v => v != null));
+  const esc_ = escala(0, Math.max(o.ref || 0, ...todos, 1) * 1.05), tope = esc_.b;
+  const anchoG = (W - m.l - m.r) / etiquetas.length, ab = anchoG * 0.76 / series.length;
+  const y = v => m.t + (H - m.t - m.b) * (1 - v / tope);
+  const fmt = o.fmt || n0;
+  let s = "";
+  esc_.ticks.forEach(v => {
+    s += `<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" stroke="#eef0f2"/>` +
+         `<text x="${m.l-6}" y="${y(v)+5}" text-anchor="end">${fmt(v)}</text>`; });
+  etiquetas.forEach((et, i) => {
+    const x0 = m.l + i * anchoG + anchoG * 0.15;
+    if (i === o.marca) s += `<rect x="${m.l + i*anchoG}" y="${m.t}" width="${anchoG}" height="${H-m.t-m.b}" fill="#fff6d6"/>`;
+    series.forEach((se, j) => { const v = se.v[i];
+      const cx = x0 + ab*(j+.5);
+      if (v == null) { s += `<text x="${cx}" y="${H-m.b-6}" text-anchor="middle" font-size="11">pend.</text>`; return; }
+      s += `<rect x="${x0 + ab*j}" y="${y(v)}" width="${ab-2}" height="${y(0)-y(v)}" fill="${se.c}" rx="2"><title>${esc(et)} · ${esc(se.n||"")}: ${fmt(v)}</title></rect>`;
+      if (series.length === 1 || o.valores) s += `<text class="valor" x="${cx}" y="${y(v)-5}" text-anchor="middle"${series.length > 1 ? ' font-size="11"' : ''}>${fmt(v)}</text>`; });
+    s += `<text x="${m.l + i*anchoG + anchoG/2}" y="${H-8}" text-anchor="middle"${i===o.marca?' font-weight="700" style="fill:#1f2328"':''}>${esc(et)}</text>`;
+  });
+  if (o.ref) s += `<line x1="${m.l}" x2="${W-m.r}" y1="${y(o.ref)}" y2="${y(o.ref)}" stroke="#c0392b" stroke-width="1.5" stroke-dasharray="5 3"/>` +
+                  `<text x="${W-m.r-4}" y="${y(o.ref)-6}" text-anchor="end" style="fill:#c0392b">${esc(o.refTexto || "")}</text>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img">${s}</svg>`;
+}
+
+function lineas(el, series, o={}) {
+  const W = 460, H = o.alto || 240, m = {l:62, r:12, t:14, b:30};
+  const xs = series.flatMap(s => s.x), ys = series.flatMap(s => s.y).concat((o.puntos||[]).map(p => p.y));
+  if (!xs.length) { el.innerHTML = '<p class="nota">Sin datos todavía.</p>'; return; }
+  const fx = o.logx ? v => Math.log10(Math.max(v, 1e-4)) : v => v;
+  let x0 = Math.min(...xs.map(fx)), x1 = Math.max(...xs.map(fx));
+  const ys_ = ys.filter(v => v != null && isFinite(v));
+  const esc_ = escala(o.y0 != null ? o.y0 : Math.min(0, ...ys_), Math.max(...ys_) || 1);
+  const y0 = esc_.a, y1 = esc_.b;
+  if (o.cat) { x0 -= 0.5; x1 += 0.5; }     // meses: medio casillero de aire a cada lado
+  if (x1 === x0) x1 = x0 + 1;
+  const X = v => m.l + (W - m.l - m.r) * (fx(v) - x0) / (x1 - x0);
+  const Y = v => m.t + (H - m.t - m.b) * (1 - (v - y0) / (y1 - y0));
+  let s = "";
+  // El mes elegido, resaltado como en los gráficos de barras.
+  if (o.cat && o.marca != null && o.marca >= 0)
+    s += `<rect x="${X(o.marca - 0.5)}" y="${m.t}" width="${X(o.marca + 0.5) - X(o.marca - 0.5)}" height="${H-m.t-m.b}" fill="#fff6d6"/>`;
+  esc_.ticks.forEach(v => {
+    s += `<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#eef0f2"/>` +
+         `<text x="${m.l-6}" y="${Y(v)+5}" text-anchor="end">${(o.fy||(v=>v.toLocaleString("es-AR",{maximumFractionDigits:3})))(v)}</text>`; });
+  // Una etiqueta pegada al borde se alinea hacia adentro, para que no quede cortada.
+  (o.tx || []).forEach(t => { const x = X(t.x);
+    const anc = x - m.l < 30 ? "start" : W - m.r - x < 30 ? "end" : "middle";
+    const neg = o.cat && t.x === o.marca ? ' font-weight="700" style="fill:#1f2328"' : "";
+    s += `<text x="${x}" y="${H-10}" text-anchor="${anc}"${neg}>${esc(t.l)}</text>`; });
+  (o.vlineas || []).forEach(v => s += `<line x1="${X(v.x)}" x2="${X(v.x)}" y1="${m.t}" y2="${H-m.b}" stroke="${v.c||'#c0392b'}" stroke-dasharray="4 3"/>`);
+  series.forEach(se => {
+    const d = se.x.map((x, i) => `${i?"L":"M"}${X(x).toFixed(1)},${Y(se.y[i]).toFixed(1)}`).join("");
+    s += `<path d="${d}" fill="none" stroke="${se.c}" stroke-width="2" ${se.guion?'stroke-dasharray="5 4"':''}/>`;
+    if (se.marcas) se.x.forEach((x, i) => s += `<circle cx="${X(x)}" cy="${Y(se.y[i])}" r="3" fill="${se.c}"><title>${esc(se.n)}: ${se.y[i]}</title></circle>`);
+  });
+  (o.puntos || []).forEach(p => s += p.forma === "rombo"
+    ? `<path d="M${X(p.x)},${Y(p.y)-6}l6,6l-6,6l-6,-6z" fill="#fff" stroke="${p.c}" stroke-width="2"><title>${esc(p.t)}</title></path>`
+    : `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="5" fill="${p.c}"><title>${esc(p.t)}</title></circle>`);
+  const ley = series.filter(s => s.n).map(s => `<span><i style="background:${s.c}"></i>${esc(s.n)}</span>`).join("");
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img">${s}</svg>` + (ley ? `<div class="leyenda">${ley}</div>` : "");
+}
+
+const tabla = (cab, filas) => `<table><thead><tr>${cab.map(c => `<th>${c}</th>`).join("")}</tr></thead>` +
+  `<tbody>${filas.map(f => `<tr>${f.map(v => `<td>${v}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+
+// ------------------------------------------------------------ lógica del mes
+function veredicto(p, d) {
+  const rojo = [], amarillo = [], info = [];
+  const camp = d.estrategias[d.campeon] || {};
+  const tasa = camp.envios / d.clientes;
+  if (camp.vetada) rojo.push(`La estrategia que manda (${d.campeon}) quedó vetada por salud.`);
+  if (tasa > 0.12) rojo.push(`Se estimularía al ${pct(tasa)} de la cartera: muy por encima de lo normal.`);
+  const e = d.entrada || {};
+  if ((e.col_faltantes || []).length) rojo.push(`Faltan columnas: ${e.col_faltantes.slice(0,5).join(", ")}.`);
+  if ((e.apagadas || []).length) amarillo.push(`${e.apagadas.length} columnas llegaron con el mismo valor para todos los clientes ` +
+     `(ej. ${e.apagadas.slice(0,3).map(a => a.col).join(", ")}). El modelo puntuó igual, pero con menos información.`);
+  if (e.valores_no_numericos) amarillo.push(`${n0(e.valores_no_numericos)} valores no numéricos del archivo quedaron vacíos.`);
+  if (e.filas_ant && Math.abs(e.filas / e.filas_ant - 1) > 0.15) amarillo.push(`La cantidad de clientes cambió ${pct(e.filas / e.filas_ant - 1)} contra el mes anterior.`);
+  const fuertes = Object.values(d.psi).filter(v => v > 0.25).length;
+  if (fuertes >= 5) amarillo.push(`La población cambió mucho contra el mes anterior (${fuertes} variables importantes con PSI > 0,25).`);
+  if (d.segundos > 600) amarillo.push(`La corrida tardó ${n0(d.segundos)} s, cerca del límite de 900.`);
+  Object.entries(d.estrategias).forEach(([n, x]) => { if (x.vetada && n !== d.campeon) info.push(`El retador ${n} quedó vetado; no afecta la lista.`); });
+  const nivel = rojo.length ? "rojo" : amarillo.length ? "amarillo" : "verde";
+  const titulo = {verde:"Se puede mandar la campaña.", amarillo:"Se puede mandar la campaña, con estas salvedades:",
+                  rojo:"Revisar antes de mandar la campaña:"}[nivel];
+  const items = [...rojo, ...amarillo, ...info].map(t => `<li>${esc(t)}</li>`).join("");
+  return `<div class="veredicto ${nivel}"><b>${titulo}</b>${items ? `<ul>${items}</ul>` : "Ninguna alerta en el dato ni en los modelos."}</div>`;
+}
+
+function calibracionHistorica() {
+  let esp = 0, rea = 0;
+  R.meses.forEach(p => { const d = R.datos[p], c = d.cierre && d.cierre.est[d.campeon];
+    if (c && c.ganancia != null) { esp += d.estrategias[d.campeon].gan_esperada; rea += c.ganancia; } });
+  return esp ? rea / esp : null;
+}
+
+function negocio(p) {
+  const d = R.datos[p];
+  if (d.historia) {
+    const e = d.entrada || {};
+    $("veredicto").innerHTML = `<div class="veredicto gris"><b>${p} es historia.</b>No pasó por el pipeline: es parte de los datos con los que ` +
+      `se definieron las estrategias, así que no hubo campaña ni recomendación. Se muestra su dato y su cartera como punto de partida.</div>`;
+    $("kpis").innerHTML = [
+      ["Clientes", n0(d.clientes), e.filas_ant ? `${e.filas >= e.filas_ant ? "+" : ""}${pct(e.filas / e.filas_ant - 1)} contra el mes anterior` : "primer mes de la historia"],
+      ["Se fueron (BAJA+2)", n0(d.baja2), d.tasa != null ? `${pct(d.tasa, 2)} de la cartera` : "todavía no se conoce"],
+      ["Columnas apagadas", n0((e.apagadas || []).length), "mismo valor para todos los clientes"],
+    ].map(([t, v, s]) => `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join("");
+    $("real").innerHTML = `<div class="caja nota">No aplica: en ${p} no hubo campaña.</div>`;
+    return;
+  }
+  const camp = d.estrategias[d.campeon], cal = calibracionHistorica();
+  $("veredicto").innerHTML = veredicto(p, d);
+  $("kpis").innerHTML = [
+    ["Clientes a estimular", n0(camp.envios), `${pct(camp.envios / d.clientes)} de ${n0(d.clientes)} clientes`],
+    ["Costo de la campaña", plata(camp.envios * R.params.costo), `${n0(camp.envios)} × ${plata(R.params.costo)}`],
+    ["Ganancia esperada", mill(camp.gan_esperada), cal ? `en los meses cerrados la real fue el ${pct(cal, 0)} de la esperada` : "todavía sin meses cerrados para contrastar"],
+    ["Estrategia enviada", esc(d.campeon), ""],
+  ].map(([t, v, s]) => `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join("");
+
+  if (!d.cierre) {
+    $("real").innerHTML = `<div class="caja"><span class="chip pendiente">Pendiente</span> Para saber quién se fue en ${p} hace falta ${d.cierra_con}. ` +
+      `Este mes se completa solo cuando se procese ${d.cierra_con}.</div>`;
+  } else {
+    const c = d.cierre.est[d.campeon] || {}, todos = R.params.acierto * d.cierre.baja2 - R.params.costo * (d.clientes - d.cierre.baja2);
+    $("real").innerHTML = `<div class="kpis">` + [
+      ["Ganancia real", mill(c.ganancia), `${pct(c.ganancia / c.techo, 0)} del máximo posible (${mill(c.techo)})`],
+      ["Aciertos", `${n0(c.aciertos)} de ${n0(c.enviados)}`, `se fueron ${n0(d.cierre.baja2)} clientes en total`],
+      ["Contra mandar a todos", mill(todos), "estimular a toda la cartera habría perdido plata"],
+      ["Contra no hacer nada", "$ 0", "sin campaña no hay costo ni recupero"],
+    ].map(([t, v, s]) => `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join("") + `</div>`;
+  }
+}
+
+function ds(p) {
+  const d = R.datos[p], e = d.entrada;
+  // 1 · entrada
+  if (!e) { $("entrada").innerHTML = '<p class="nota">Sin análisis de entrada para este mes.</p>'; $("entrada_cols").innerHTML = ""; }
+  else {
+    const dif = e.filas_ant ? e.filas / e.filas_ant - 1 : null;
+    $("entrada").innerHTML = `<h3>El archivo</h3>` + tabla(["", "este mes", "mes anterior"], [
+      ["Clientes (filas)", n0(e.filas), n0(e.filas_ant) + (dif != null ? ` <span class="${Math.abs(dif) > .15 ? "ojo" : "nota"}">(${dif >= 0 ? "+" : ""}${pct(dif)})</span>` : "")],
+      ["Clientes nuevos", n0(e.clientes_nuevos), ""], ["Clientes que no vinieron", n0(e.clientes_perdidos), ""],
+      ["Columnas", n0(e.columnas), (e.col_faltantes || []).length ? `<span class="malo">faltan ${e.col_faltantes.length}</span>` : (e.col_nuevas || []).length ? `<span class="ojo">${e.col_nuevas.length} nuevas</span>` : "iguales"],
+      ["Celdas vacías", e.vacios_pct + "%", e.vacios_pct_ant != null ? e.vacios_pct_ant + "%" : "—"],
+      ["Valores no numéricos (quedaron vacíos)", e.valores_no_numericos == null ? '<span class="nota">no medido</span>' : `<span class="${e.valores_no_numericos ? "ojo" : ""}">${n0(e.valores_no_numericos)}</span>`, ""],
+    ]);
+    const ap = e.apagadas || [], mv = e.mas_cambio_vacios || [];
+    $("entrada_cols").innerHTML =
+      `<h3>Columnas que se apagaron <span class="nota">(mismo valor para todos)</span></h3>` +
+      (ap.length ? `<p class="malo">${ap.length} columnas</p>` + tabla(["columna", "valor para todos"], ap.slice(0, 12).map(a => [esc(a.col), a.valor == null ? "vacío" : n0(a.valor)])) + (ap.length > 12 ? `<p class="nota">y ${ap.length - 12} más</p>` : "")
+                 : `<p class="bien">Ninguna.</p>`) +
+      `<h3>Columnas que más cambiaron de vacíos</h3>` +
+      (mv.length ? tabla(["columna", "vacíos ahora", "mes anterior"], mv.map(m => [esc(m.col), m.hoy + "%", m.ant + "%"])) : `<p class="bien">Ninguna cambió.</p>`);
+  }
+  if (d.historia) {
+    const no = q => `<p class="nota">${p} es historia: no pasó por el pipeline, así que ${q}.</p>`;
+    $("psi").innerHTML = no("no tiene PSI (se mide sobre las variables del modelo, en cada corrida)");
+    $("g_hist").innerHTML = no("ninguna estrategia le dio probabilidades");
+    $("sin_cierre").innerHTML = ""; $("g_curva").innerHTML = no("no tiene curva de ganancia");
+    $("tabla_est").innerHTML = no("no se puntuó");
+    $("campeon").innerHTML = no("no hubo estrategia enviada");
+    $("alertas").innerHTML = "<li>No aplica: el mes no se procesó.</li>";
+    serieDS(p);
+    return;
+  }
+  // 2 · drift
+  const vars = Object.keys(d.psi).sort((a, b) => d.psi[b] - d.psi[a]).slice(0, 15);
+  const color = v => v == null ? "#fff" : v > .25 ? "#f4c7c1" : v > .1 ? "#fbe7b5" : "#e3f1e8";
+  $("psi").innerHTML = vars.length ? `<table class="calor"><thead><tr><th>variable</th>${R.meses.map(m => `<th${m === p ? ' style="color:#1f2328"' : ''}>${m}</th>`).join("")}</tr></thead><tbody>` +
+    vars.map(v => `<tr><td style="text-align:left">${esc(v)}</td>${R.meses.map(m => { const x = R.datos[m].psi[v];
+      return `<td style="background:${color(x)}${m === p ? ';font-weight:700' : ''}">${x == null ? "—" : x.toLocaleString("es-AR", {maximumFractionDigits:2})}</td>`; }).join("")}</tr>`).join("") +
+    `</tbody></table><p class="nota">Las 15 variables que más se movieron en ${p}, en todos los meses. Verde &lt; 0,1 · amarillo 0,1–0,25 · rojo &gt; 0,25.</p>`
+    : '<p class="nota">El primer mes no tiene contra qué comparar.</p>';
+
+  const centros = R.bins.slice(0, -1).map((b, i) => i === 0 ? 1e-4 : Math.sqrt(b * R.bins[i + 1]));
+  lineas($("g_hist"), Object.entries(d.estrategias).map(([n, x]) => ({n, c: col(n), x: centros, y: x.hist})),
+    {logx: true, y0: 0, vlineas: [{x: R.params.umbral}], fy: v => pct(v, 1),
+     tx: [1e-4, 1e-3, 1e-2, 1e-1, 1].map(x => ({x, l: pct(x, 2)}))});
+
+  // 3 · curva y estrategias
+  if (!d.cierre) {
+    $("sin_cierre").innerHTML = `<p class="caja"><span class="chip pendiente">Pendiente</span> La curva de ganancia de ${p} se puede dibujar cuando se procese ${d.cierra_con}. Mientras tanto, elegí un mes cerrado.</p>`;
+    $("g_curva").innerHTML = '<p class="nota">Mes todavía sin cerrar.</p>';
+  } else {
+    $("sin_cierre").innerHTML = "";
+    const ser = Object.entries(d.cierre.est).map(([n, c]) => ({n, c: col(n), x: c.k, y: c.g}));
+    const pts = Object.entries(d.cierre.est).flatMap(([n, c]) => [
+      {x: c.enviados, y: c.ganancia / 1e6, c: col(n), t: `${n}: corte usado, ${n0(c.enviados)} envíos, ${mill(c.ganancia)}`},
+      {x: c.k_opt, y: c.g_opt, c: col(n), forma: "rombo", t: `${n}: mejor corte, ${n0(c.k_opt)} envíos, ${mill(c.g_opt * 1e6)}`}]);
+    lineas($("g_curva"), ser, {puntos: pts, tx: [0, 5000, 10000, 15000, 20000].map(x => ({x, l: n0(x)})), fy: v => n0(v)});
+  }
+
+  $("tabla_est").innerHTML = tabla(["estrategia", "papel", "envíos", "prob. media", "ganancia esperada", "aciertos", "ganancia real", "% del techo", "mejor corte", "AUC"],
+    Object.entries(d.estrategias).map(([n, x]) => { const c = d.cierre ? d.cierre.est[n] || {} : {};
+      return [`<span style="color:${col(n)}">■</span> ${esc(n)}`,
+        x.campeon ? "<b>campeona</b>" : x.vetada ? '<span class="malo">vetada</span>' : "retadora",
+        n0(x.envios), pct(x.prob_media, 2), mill(x.gan_esperada) + (x.vetada ? ' <span class="malo" title="Estrategia vetada: su probabilidad está descalibrada">⚠</span>' : ""),
+        c.aciertos != null ? n0(c.aciertos) : "pend.", c.ganancia != null ? mill(c.ganancia) : "pend.",
+        c.techo ? pct(c.ganancia / c.techo, 0) : "pend.", c.k_opt ? n0(c.k_opt) + " envíos" : "pend.", c.auc ? c.auc.toFixed(4) : "pend."]; }));
+
+  // 4 · campeona
+  $("campeon").innerHTML = `<p><b>${esc(d.campeon)}</b>: ${esc(d.motivo)}</p><p class="nota">La regla, en este orden: (1) una estrategia que manda a más del 12% ` +
+    `de la cartera, o cuya probabilidad se dispara, queda vetada; (2) entre las sanas, para destronar a la campeona hay que ganarle por 5% ` +
+    `de ganancia real acumulada, con al menos 2 meses cerrados. Empatar no destrona.</p>`;
+
+  $("alertas").innerHTML = d.alertas.length ? d.alertas.map(a => `<li>${esc(a)}</li>`).join("") : "<li>Ninguna.</li>";
+  serieDS(p);
+}
+
+// Los gráficos de la vista DS que cruzan meses: se dibujan igual para cualquier mes elegido.
+function serieDS(p) {
+  const cerr = R.meses.filter(m => R.datos[m].cierre);
+  const ests = [...new Set(R.meses.flatMap(m => Object.keys(R.datos[m].estrategias)))];
+  lineas($("g_calib"), [
+    {n: "tasa real de BAJA+2", c: "#1f2328", guion: true, marcas: true, x: cerr.map((m, i) => i), y: cerr.map(m => 100 * R.datos[m].cierre.tasa)},
+    ...ests.map(n => ({n: n + " (predicha)", c: col(n), marcas: true, x: cerr.map((m, i) => i), y: cerr.map(m => 100 * R.datos[m].estrategias[n].prob_media)}))],
+    {y0: 0, cat: true, marca: cerr.indexOf(p), fy: v => v.toLocaleString("es-AR", {maximumFractionDigits:2}) + "%", tx: cerr.map((m, i) => ({x: i, l: m}))});
+  lineas($("g_auc"), ests.map(n => ({n, c: col(n), marcas: true, x: cerr.map((m, i) => i), y: cerr.map(m => (R.datos[m].cierre.est[n] || {}).auc)})),
+    {y0: Math.min(...cerr.flatMap(m => Object.values(R.datos[m].cierre.est).map(c => c.auc))) - 0.01,
+     cat: true, marca: cerr.indexOf(p), fy: v => v.toFixed(3), tx: cerr.map((m, i) => ({x: i, l: m}))});
+  barras($("g_tiempos"), R.meses, [{n: "total", c: "#2a6fdb", v: R.meses.map(m => R.datos[m].segundos)}],
+    {marca: R.meses.indexOf(p), ref: R.params.presupuesto, refTexto: "límite 900 s"});
+}
+
+const corta = m => String(m).slice(4) + "/" + String(m).slice(2, 4);      // 201903 -> 03/19
+const bajasDe = m => { const d = R.datos[m]; return d.historia ? d.baja2 : d.cierre ? d.cierre.baja2 : null; };
+
+function series(p) {
+  const i = R.meses.indexOf(p);
+  barras($("g_envios"), R.meses, [{n: "campeona", c: "#2a6fdb", v: R.meses.map(m => R.datos[m].estrategias[R.datos[m].campeon].envios)}], {marca: i});
+  barras($("g_ganancia"), R.meses, [
+    {n: "esperada", c: "#9fb7de", v: R.meses.map(m => R.datos[m].estrategias[R.datos[m].campeon].gan_esperada / 1e6)},
+    {n: "realizada", c: "#2a6fdb", v: R.meses.map(m => { const c = R.datos[m].cierre; return c && c.est[R.datos[m].campeon] ? c.est[R.datos[m].campeon].ganancia / 1e6 : null; })}],
+    {marca: i, valores: true, fmt: v => v.toLocaleString("es-AR", {maximumFractionDigits:0})});
+  barras($("g_bajas"), R.todos.map(corta), [{n: "BAJA+2", c: "#8a6500", v: R.todos.map(bajasDe)}],
+    {marca: R.todos.indexOf(p), ancho: 980, alto: 240});
+  barras($("g_clientes"), R.todos.map(corta), [{n: "clientes", c: "#7d8a99", v: R.todos.map(m => R.datos[m].clientes)}],
+    {marca: R.todos.indexOf(p), ancho: 980, alto: 220, fmt: v => v >= 1000 ? (v / 1000).toLocaleString("es-AR", {maximumFractionDigits:0}) + " mil" : n0(v)});
+}
+
+function mostrar(p) {
+  p = +p; $("mes").value = p;
+  const d = R.datos[p];
+  $("chip").innerHTML = d.historia ? `<span class="chip historia">Historia: no pasó por el pipeline</span>`
+                      : d.cierre ? `<span class="chip cerrado">Cerrado: ganancia real conocida</span>`
+                                 : `<span class="chip pendiente">Pendiente: se cierra con ${d.cierra_con}</span>`;
+  negocio(p); series(p); ds(p);
+  try { history.replaceState(null, "", "#" + p); } catch (e) {}
+}
+
+if (!R || !R.meses.length) { document.querySelector("main").innerHTML = "<p>Todavía no se procesó ningún mes.</p>"; }
+else {
+  $("mes").innerHTML = R.todos.map(m => `<option value="${m}">${m}${R.datos[m].historia ? " · historia" : ""}</option>`).join("");
+  $("mes").onchange = e => mostrar(e.target.value);
+  $("ant").onclick = () => { const i = R.todos.indexOf(+$("mes").value); if (i > 0) mostrar(R.todos[i - 1]); };
+  $("sig").onclick = () => { const i = R.todos.indexOf(+$("mes").value); if (i < R.todos.length - 1) mostrar(R.todos[i + 1]); };
+  document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+    document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("activo", x === b));
+    document.querySelectorAll(".vista").forEach(v => v.classList.toggle("activa", v.id === b.dataset.vista)); });
+  const h = +location.hash.slice(1);
+  mostrar(R.todos.includes(h) ? h : R.meses[R.meses.length - 1]);
+}
+</script>
+</body></html>

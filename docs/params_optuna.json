@@ -1,0 +1,132 @@
+{
+ "generado_por": "tools/optuna2019.py, revisado a mano tras separar meses buscados de meses nuevos",
+ "estudio": "churn2019_ganancia",
+ "trials_intentados": 100,
+ "trials_completados": 69,
+ "trials_podados": 31,
+ "metrica": "ganancia del walk-forward 2019 al corte deducido de 2,5%",
+ "meses_busqueda": [
+  201908,
+  201909,
+  201910
+ ],
+ "semillas_busqueda": [
+  800011,
+  800029
+ ],
+ "meses_confirmacion": [
+  201906,
+  201907,
+  201908,
+  201909,
+  201910
+ ],
+ "meses_nunca_vistos": [
+  201906,
+  201907
+ ],
+ "semillas_confirmacion": [
+  800011,
+  800029,
+  800053,
+  800077,
+  800101
+ ],
+ "margen_exigido_en_meses_nuevos": 0.01,
+ "veredicto": "SE QUEDA EL DEFAULT DE PRODUCCION",
+ "por_que": "Mirando el total de los cinco meses, trial_78 ganaba por +0,97%. Pero esa ventaja esta entera en los tres meses sobre los que Optuna optimizo (+2,22%) y se da vuelta en los dos que nunca vio (-0,79%). Los otros dos finalistas quedan en empate tecnico ahi (-0,10% y +0,05%). O sea que el +1% era ruido de ajuste, no una mejora. Ademas el default es el que mejor convierte su propio techo (98,81% contra 97,87%) y el que menos estimulos manda.",
+ "params_del_mejor_retador_NO_adoptados": {
+  "trial": 78,
+  "learning_rate": 0.0185860963026966,
+  "num_leaves": 16,
+  "min_data_in_leaf": 59,
+  "feature_fraction": 0.34167042534432157,
+  "bagging_fraction": 0.4009930739176938,
+  "lambda_l1": 0.00035298834808355795,
+  "lambda_l2": 0.07468267376228355,
+  "rondas": 1111
+ },
+ "params_en_uso": {
+  "learning_rate": 0.027,
+  "num_leaves": 31,
+  "min_data_in_leaf": 200,
+  "feature_fraction": 0.5,
+  "max_bin": 255,
+  "rondas": 500,
+  "fuente": "src/config.py PARAMS"
+ },
+ "tabla": [
+  {
+   "nombre": "trial_78",
+   "ganancia": 1283920000,
+   "techo_modelo": 1311860000,
+   "pct_techo": 0.978702,
+   "enviados": 21152,
+   "aciertos": 1696,
+   "buscados": 760100000,
+   "nuevos": 523820000,
+   "g_201906": 242412500,
+   "g_201907": 281407500,
+   "g_201908": 211777500,
+   "g_201909": 258417500,
+   "g_201910": 289905000,
+   "vs_default_buscados": 0.02215,
+   "vs_default_nuevos": -0.00786,
+   "vs_default_total": 0.00969
+  },
+  {
+   "nombre": "trial_24",
+   "ganancia": 1281802500,
+   "techo_modelo": 1301300000,
+   "pct_techo": 0.985017,
+   "enviados": 21949,
+   "aciertos": 1714,
+   "buscados": 754352500,
+   "nuevos": 527450000,
+   "g_201906": 238672500,
+   "g_201907": 288777500,
+   "g_201908": 207020000,
+   "g_201909": 255255000,
+   "g_201910": 292077500,
+   "vs_default_buscados": 0.01442,
+   "vs_default_nuevos": -0.00099,
+   "vs_default_total": 0.00802
+  },
+  {
+   "nombre": "trial_94",
+   "ganancia": 1277787500,
+   "techo_modelo": 1302702500,
+   "pct_techo": 0.980874,
+   "enviados": 21335,
+   "aciertos": 1695,
+   "buscados": 749540000,
+   "nuevos": 528247500,
+   "g_201906": 237407500,
+   "g_201907": 290840000,
+   "g_201908": 208752500,
+   "g_201909": 254457500,
+   "g_201910": 286330000,
+   "vs_default_buscados": 0.00795,
+   "vs_default_nuevos": 0.00052,
+   "vs_default_total": 0.00487
+  },
+  {
+   "nombre": "default_produccion",
+   "ganancia": 1271600000,
+   "techo_modelo": 1286862500,
+   "pct_techo": 0.98814,
+   "enviados": 20440,
+   "aciertos": 1667,
+   "buscados": 743627500,
+   "nuevos": 527972500,
+   "g_201906": 239772500,
+   "g_201907": 288200000,
+   "g_201908": 201740000,
+   "g_201909": 254320000,
+   "g_201910": 287567500,
+   "vs_default_buscados": 0.0,
+   "vs_default_nuevos": 0.0,
+   "vs_default_total": 0.0
+  }
+ ]
+}

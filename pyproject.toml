@@ -2,7 +2,7 @@
 name = "dmeyf2026-pipeline"
 version = "0.1.0"
 description = "Pipeline productivo de churn - DMEyF 2026, comisión lunes"
-requires-python = ">=3.11"
+requires-python = ">=3.12,<3.13"
 dependencies = [
     "duckdb>=1.1",
     "pandas>=2.2",
